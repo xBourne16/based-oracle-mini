@@ -15,8 +15,11 @@ import {
   usePublicClient,
   useSendTransaction,
   useSwitchChain,
+  useSignMessage,
 } from "wagmi";
-import { encodeFunctionData } from "viem";
+import { encodeFunctionData, isHash, type Hash } from "viem";
+import { IDENTITY_REGISTRY, registeredAgentId, requireSuccess, selectOracleDrop } from "./lib/oracle";
+import { proofMessage, type ProofPurpose } from "./lib/walletProof";
 import { useX402Payment } from "@/app/hooks/useX402Payment";
 
 export default function Home() {
@@ -63,6 +66,32 @@ const { switchChainAsync } =
   useSwitchChain();
 
   const { pay } = useX402Payment();
+  const { signMessageAsync } = useSignMessage();
+  const [pendingPayment, setPendingPayment] = useState<Hash | null>(null);
+  const [premiumError, setPremiumError] = useState("");
+  const paymentLock = useRef(false);
+  const [isRecoveringPayment, setIsRecoveringPayment] = useState(false);
+  const [recoveryHash, setRecoveryHash] = useState("");
+  const [transactionError, setTransactionError] = useState("");
+  const confirmTransaction = async (hash: Hash) => {
+    if (!publicClient) throw new Error("Base public client is unavailable.");
+    let replaced = false;
+    const receipt = await publicClient.waitForTransactionReceipt({
+      hash, onReplaced: ({ reason }) => { if (reason !== "repriced") replaced = true; },
+    });
+    if (replaced) throw new Error("The original transaction was cancelled or replaced.");
+    return requireSuccess(receipt);
+  };
+  const activeWallet = useRef(address);
+  activeWallet.current = address;
+
+  const authorize = async (purpose: ProofPurpose, payload: unknown) => {
+    if (!address) throw new Error("Connect your wallet first.");
+    const issuedAt = Date.now();
+    const nonce = crypto.randomUUID();
+    const signature = await signMessageAsync({ message: proofMessage(purpose, address, issuedAt, nonce, payload) });
+    return { address, issuedAt, nonce, signature };
+  };
   const [premiumContent, setPremiumContent] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState(false);
   const [isCreatingAgent, setIsCreatingAgent] = useState(false);
@@ -186,8 +215,7 @@ const DAILY_GM_ABI = [
   "function gm() external",
 ];
 
-const ERC8004_IDENTITY_REGISTRY =
-  "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
+const ERC8004_IDENTITY_REGISTRY = IDENTITY_REGISTRY;
 
   // ABI
   const abi = [
@@ -224,58 +252,53 @@ const ERC8004_IDENTITY_REGISTRY =
   }, []);
 
   useEffect(() => {
-  if (!address) return;
-
-  const today =
-    new Date()
-      .toISOString()
-      .split("T")[0];
-
-  const savedShare = localStorage.getItem(
-    `oracle_share_${address}_${today}`
-  );
-
-  if (savedShare) {
-    setShareUrl(savedShare);
-  }
-}, [address]);
-
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.muted = isMuted;
-    }
+    if (audioRef.current) audioRef.current.muted = isMuted;
   }, [isMuted]);
 
   useEffect(() => {
-  if (!address) return;
-
-    const today =
-      new Date().toISOString().split("T")[0];
-
-    const savedQuote =
-      localStorage.getItem(
-        `oracle_quote_${address}_${today}`
-      );
-
-    const savedLucky =
-      localStorage.getItem(
-        `oracle_lucky_${address}_${today}`
-      );
-      const savedShareUrl =
-  localStorage.getItem(
-    `oracle_share_${address}_${today}`
-  );
-
-    if (savedQuote) {
-      setQuote(savedQuote);
-    }
-
-    if (savedLucky) {
-      setLuckyNumber(Number(savedLucky));
-    }
-    if (savedShareUrl) {
-  setShareUrl(savedShareUrl);
-}
+    setQuote("");
+    setOracleDrop(null);
+    setLuckyNumber(null);
+    setShareUrl("");
+    setTxHash(null);
+    setBaseName(null);
+    setCooldown(0);
+    setPremiumContent(null);
+    setPendingPayment(null);
+    setIsRecoveringPayment(false);
+    setRecoveryHash("");
+    setPremiumError("");
+    setTransactionError("");
+    setCreatedAgent(null);
+    setIsAgentForgeOpen(false);
+    setAgentMessages([]);
+    setAgentInput("");
+    setGmResult(null);
+    setGmCooldown(false);
+    setGmTimeLeft("");
+    if (!address) return;
+    const today = new Date().toISOString().split("T")[0];
+    try {
+      const savedQuote = localStorage.getItem(`oracle_quote_${address}_${today}`);
+      const savedLucky = localStorage.getItem(`oracle_lucky_${address}_${today}`);
+      const savedShare = localStorage.getItem(`oracle_share_${address}_${today}`);
+      const savedTx = localStorage.getItem(`oracle_tx_${address}_${today}`);
+      if (savedQuote) {
+        setQuote(savedQuote);
+        const savedIndex = localStorage.getItem(`oracle_drop_${address}_${today}`);
+        const candidate = savedIndex === null ? undefined : oracleDrops[Number(savedIndex)];
+        setOracleDrop(candidate?.text === savedQuote ? candidate : oracleDrops.find((drop) => drop.text === savedQuote) || null);
+      }
+      if (savedLucky && Number.isFinite(Number(savedLucky))) setLuckyNumber(Number(savedLucky));
+      if (savedShare?.startsWith("https://twitter.com/intent/tweet?text=")) setShareUrl(savedShare);
+      if (savedTx && isHash(savedTx)) setTxHash(savedTx);
+      const pending = localStorage.getItem(`oracle_pending_payment_${address.toLowerCase()}`);
+      if (pending && isHash(pending)) setPendingPayment(pending);
+      const agent = JSON.parse(localStorage.getItem(`oracle_agent_${address.toLowerCase()}`) || "null");
+      if (agent && typeof agent.id === "string" && /^\d{1,78}$/.test(agent.id) && typeof agent.hash === "string" && isHash(agent.hash)) {
+        setCreatedAgent(agent);
+      }
+    } catch { /* Ignore unavailable or malformed browser storage. */ }
   }, [address]);
 
 useEffect(() => {
@@ -422,7 +445,7 @@ const provider =
             address
           );
 
-        setCooldown(
+        if (activeWallet.current === address) setCooldown(
           Number(remaining) * 1000
         );
       } catch (err) {
@@ -454,81 +477,6 @@ const provider =
       clearInterval(countdownInterval);
     };
   }, [address]);
-
-  const getUniqueQuoteIndex = (
-  address: string,
-  hash: string
-) => {
-  const today =
-    new Date().toISOString().split("T")[0];
-
-  const seed =
-    address + hash + today;
-
-  let hashValue = 0;
-
-  for (let i = 0; i < seed.length; i++) {
-    hashValue =
-      (hashValue << 5) -
-      hashValue +
-      seed.charCodeAt(i);
-
-    hashValue |= 0;
-  }
-
-  return (
-    Math.abs(hashValue) %
-    oracleDrops.length
-  );
-};
-
-const getUnusedOracleDrop = (
-  address: string,
-  drops: typeof oracleDrops
-) => {
-  const usedKey = `oracle_used_drops_${address}`;
-
-  const usedIndexes: number[] = JSON.parse(
-    localStorage.getItem(usedKey) || "[]"
-  );
-
-  const availableDrops = drops
-    .map((drop, index) => ({
-      drop,
-      index,
-    }))
-    .filter(
-      (item) =>
-        !usedIndexes.includes(item.index)
-    );
-
-  const pool =
-    availableDrops.length > 0
-      ? availableDrops
-      : drops.map((drop, index) => ({
-          drop,
-          index,
-        }));
-
-  const selected =
-    pool[
-      Math.floor(
-        Math.random() * pool.length
-      )
-    ];
-
-  const nextUsed =
-    availableDrops.length > 0
-      ? [...usedIndexes, selected.index]
-      : [selected.index];
-
-  localStorage.setItem(
-    usedKey,
-    JSON.stringify(nextUsed)
-  );
-
-  return selected.drop;
-};
 
   const generateLuckyNumber = (
     address: string
@@ -624,8 +572,10 @@ const downloadShareCard = async () => {
     }
 
     try {
+      setTransactionError("");
       setIsAnimating(true);
       setQuote("");
+      setOracleDrop(null);
       setLuckyNumber(null);
 
       setGlowIntensity(
@@ -656,51 +606,15 @@ const downloadShareCard = async () => {
         chainId: 8453,
       });
 
-      setTxHash(hash);
-
       // Never reveal or persist a prophecy until Base confirms the consult.
       if (!publicClient) {
         throw new Error("Base public client is unavailable");
       }
 
-      await publicClient.waitForTransactionReceipt({ hash });
-
-      const todaySeed = new Date()
-        .toISOString()
-        .slice(0, 10);
-
-      const random =
-        Math.floor(Math.random() * 100);
-
-      let selectedRarity = "COMMON";
-
-      if (random >= 98) {
-        selectedRarity = "MYTHIC";
-      } else if (random >= 90) {
-        selectedRarity = "LEGENDARY";
-      } else if (random >= 75) {
-        selectedRarity = "EPIC";
-      } else if (random >= 45) {
-        selectedRarity = "RARE";
-      }
-
-      const filteredDrops =
-        oracleDrops.filter(
-          (drop) =>
-            drop.rarity === selectedRarity
-        );
-
-      const safeDrops =
-        filteredDrops.length > 0
-          ? filteredDrops
-          : oracleDrops;
-
-      const prophecyQuote =
-        getUnusedOracleDrop(
-          address,
-          safeDrops
-        );
-
+      const receipt = await confirmTransaction(hash);
+      if (activeWallet.current !== address) return;
+      setTxHash(receipt.transactionHash);
+      const prophecyQuote = selectOracleDrop(oracleDrops, address, receipt.transactionHash);
       setQuote(prophecyQuote.text);
       setOracleDrop(prophecyQuote);
 
@@ -714,7 +628,7 @@ const downloadShareCard = async () => {
         `✦ ${prophecyQuote.rarity}\n` +
         `✦ ${prophecyQuote.source}\n\n` +
         `✦ Lucky Number: ${prophecyNumber}\n\n` +
-        `✦ Oracle TX:\nhttps://basescan.org/tx/${hash}\n\n` +
+        `✦ Oracle TX:\nhttps://basescan.org/tx/${receipt.transactionHash}\n\n` +
         `Consult your fate:\n${siteOrigin}`
       );
 
@@ -733,17 +647,10 @@ const downloadShareCard = async () => {
         finalShareUrl
       );
 
-      const dailyDrop =
-        oracleDrops[
-          getUniqueQuoteIndex(address, hash)
-        ];
-
-      setOracleDrop(dailyDrop);
-
-      const number =
-        generateLuckyNumber(address);
-
+      const number = prophecyNumber;
       setLuckyNumber(number);
+      localStorage.setItem(`oracle_drop_${address}_${today}`, String(oracleDrops.indexOf(prophecyQuote)));
+      localStorage.setItem(`oracle_tx_${address}_${today}`, receipt.transactionHash);
 
       const todayKey =
         new Date().toISOString().split("T")[0];
@@ -783,7 +690,7 @@ const downloadShareCard = async () => {
       const historyItem = {
         quote: prophecyQuote.text,
         luckyNumber: number,
-        txHash: hash,
+        txHash: receipt.transactionHash,
         date: new Date().toLocaleDateString(),
       };
 
@@ -825,6 +732,7 @@ const downloadShareCard = async () => {
         number.toString()
       );
 
+      try {
       const remaining =
         await publicClient.readContract({
           address: CONTRACT_ADDRESS,
@@ -845,18 +753,14 @@ const downloadShareCard = async () => {
       setCooldown(
         Number(remaining) * 1000
       );
+      } catch { /* A successful consult remains successful if the next cooldown read fails. */ }
     } catch (error: any) {
       console.error("TX Error:", error);
 
-      setTxHash(null);
-
-      if (error.code === 4001) {
-        return;
+      if (activeWallet.current === address) {
+        setTxHash(null);
+        setTransactionError(error?.code === 4001 ? "Wallet request cancelled." : "The Oracle could not confirm your transaction. Check your wallet before retrying.");
       }
-
-      console.log(
-        "Cooldown active or tx failed."
-      );
     } finally {
       setIsAnimating(false);
 
@@ -907,15 +811,16 @@ const downloadShareCard = async () => {
       throw new Error("Base public client is unavailable");
     }
 
-    await publicClient.waitForTransactionReceipt({ hash });
-
+    const receipt = await confirmTransaction(hash);
+    if (activeWallet.current !== address) return;
     setGmCooldown(true);
+    setGmTimeLeft("24H");
 
     localStorage.setItem(
       `daily_gm_${address}`,
       Date.now().toString()
     );
-    setGmResult({ status: "success", hash });
+    setGmResult({ status: "success", hash: receipt.transactionHash });
   } catch (error) {
     console.error(error);
     setGmResult({ status: "error" });
@@ -948,6 +853,7 @@ const downloadShareCard = async () => {
       return;
     }
 
+    if (!address) { openConnectModal?.(); return; }
     try {
       setIsCreatingAgent(true);
       setAgentForgeError("");
@@ -993,21 +899,14 @@ const downloadShareCard = async () => {
         throw new Error("Base public client is unavailable");
       }
 
-      const receipt =
-        await publicClient.waitForTransactionReceipt({ hash });
+      const receipt = await confirmTransaction(hash);
 
-      const registryLog = receipt.logs.find(
-        (log) =>
-          log.address.toLowerCase() ===
-            ERC8004_IDENTITY_REGISTRY.toLowerCase() &&
-          log.topics.length >= 4
-      );
-
-      const id = registryLog?.topics[3]
-        ? BigInt(registryLog.topics[3]).toString()
-        : "created";
-
-      setCreatedAgent({ id, hash });
+      const id = registeredAgentId(receipt, address);
+      const agent = { id, hash: receipt.transactionHash };
+      try { localStorage.setItem(`oracle_agent_${address.toLowerCase()}`, JSON.stringify(agent)); } catch {}
+      if (activeWallet.current !== address) return;
+      setCreatedAgent(agent);
+      setAgentMessages([]);
       setIsAgentForgeOpen(false);
     } catch (error) {
       console.error("Agent creation failed:", error);
@@ -1031,17 +930,20 @@ const downloadShareCard = async () => {
     setIsAgentReplying(true);
 
     try {
+      const payload = {
+        agentId: createdAgent.id,
+        messages: nextMessages.slice(-10).map(({ role, content }) => ({ role, content: content.slice(0, 1200) })),
+      };
+      const proof = await authorize("agent-chat", payload);
       const response = await fetch("/api/agent/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          agentId: createdAgent.id,
-          messages: nextMessages,
-        }),
+        body: JSON.stringify({ ...payload, proof }),
       });
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Agent request failed");
+      if (activeWallet.current !== address) return;
 
       setAgentMessages((current) => [
         ...current,
@@ -1049,11 +951,12 @@ const downloadShareCard = async () => {
       ]);
     } catch (error) {
       console.error("Agent chat failed:", error);
+      if (activeWallet.current !== address) return;
       setAgentMessages((current) => [
         ...current,
         {
           role: "assistant",
-          content: "The oracle connection is unavailable. Try again shortly.",
+          content: error instanceof Error ? error.message.slice(0, 160) : "The oracle connection is unavailable. Try again shortly.",
         },
       ]);
     } finally {
@@ -1062,23 +965,73 @@ const downloadShareCard = async () => {
   };
 
   const handlePremiumOracle = async () => {
-    if (!address) {
-      openConnectModal?.();
-      return;
-    }
+    if (paymentLock.current) return;
+    if (!address) { openConnectModal?.(); return; }
+    const key = `oracle_pending_payment_${address.toLowerCase()}`;
+    paymentLock.current = true;
     try {
       setIsPaying(true);
-      const txHash = await pay();
+      setPremiumError("");
+      const existing = localStorage.getItem(key);
+      let hash = pendingPayment || (existing && isHash(existing) ? existing : null);
+      if (!hash && isRecoveringPayment) {
+        const previousHash = recoveryHash.trim();
+        if (!isHash(previousHash)) throw new Error("Enter a valid Base transaction hash.");
+        hash = previousHash;
+        localStorage.setItem(key, hash);
+        setPendingPayment(hash);
+      }
+      if (chainId !== 8453) await switchChainAsync({ chainId: 8453 });
+      if (!hash) {
+        // Do not send money unless recovery storage and the verification service work.
+        const health = await fetch("/api/premium-oracle", { cache: "no-store" });
+        if (!health.ok) throw new Error("Premium verification unavailable. No payment was sent.");
+        localStorage.setItem(key, "");
+        hash = await pay();
+        // Keep the hash in memory first; storage failure must not cause another payment.
+        if (activeWallet.current === address) setPendingPayment(hash);
+        try { localStorage.setItem(key, hash); }
+        catch { throw new Error(`Payment submitted. Save this transaction hash: ${hash}`); }
+        if (activeWallet.current !== address) return;
+      }
+      if (!publicClient) throw new Error("Base is unavailable. Retry your existing claim.");
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") {
+        localStorage.removeItem(key);
+        if (activeWallet.current === address) setPendingPayment(null);
+        throw new Error("The payment reverted; no premium USDC transfer was confirmed.");
+      }
+      if (receipt.transactionHash !== hash) {
+        hash = receipt.transactionHash;
+        localStorage.setItem(key, hash);
+        if (activeWallet.current === address) setPendingPayment(hash);
+      }
+      if (activeWallet.current !== address) return;
+      const payload = { hash: hash.toLowerCase() };
+      const proof = await authorize("premium-claim", payload);
       const res = await fetch("/api/premium-oracle", {
-        headers: { "X-PAYMENT": txHash },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, proof }),
       });
       const data = await res.json();
-      if (data.success) {
-        setPremiumContent(data.message);
+      if (!res.ok || !data.success) {
+        if (data.code === "PAYMENT_INVALID" || data.code === "PAYMENT_FAILED") {
+          localStorage.removeItem(key);
+          if (activeWallet.current === address) setPendingPayment(null);
+        }
+        throw new Error(data.error || "Unable to verify existing payment.");
       }
+      localStorage.removeItem(key);
+      if (activeWallet.current !== address) return;
+      setPendingPayment(null);
+      setIsRecoveringPayment(false);
+      setRecoveryHash("");
+      setPremiumContent(data.message);
     } catch (err) {
-      console.error("Premium ödeme hatası:", err);
+      if (activeWallet.current === address) setPremiumError(err instanceof Error ? err.message.slice(0, 180) : "Unable to verify payment. Check your wallet before retrying.");
     } finally {
+      paymentLock.current = false;
       setIsPaying(false);
     }
   };
@@ -1183,7 +1136,7 @@ if (isMiniFrame) {
 
             <div className="mt-4 rounded-full border border-blue-500/30 bg-blue-500/10 px-5 py-2">
               <span className="text-[10px] font-black uppercase tracking-[0.22em] text-blue-300">
-                ✦ {Math.max(streak, 1)} DAY — {getStreakBadge(streak)}
+                ✦ {Math.max(streak, 0)} DAY — {getStreakBadge(streak)}
               </span>
             </div>
           </div>
@@ -1217,9 +1170,26 @@ if (isMiniFrame) {
             disabled={isPaying}
             className="mt-3 w-full rounded-full px-6 py-4 text-[10px] font-black uppercase tracking-[0.25em] border border-blue-500/20 bg-blue-950/40 text-blue-300 active:scale-95"
           >
-            {isPaying ? "Processing..." : "⚡ Premium Oracle — $0.001"}
+            {isPaying ? "Processing..." : (pendingPayment || isRecoveringPayment) ? "Verify existing payment" : "⚡ Premium Oracle — 0.001 USDC"}
           </button>
 
+          {address && !pendingPayment && (
+            <p className="mt-1 text-center text-[10px] text-white/60">0.001 USDC on Base + network gas. Claiming an existing payment only requires a signature.</p>
+          )}
+          {address && !pendingPayment && (
+            <div className="mt-2 text-center">
+              <button type="button" disabled={isPaying} onClick={() => setIsRecoveringPayment((open) => !open)} className="text-xs text-blue-300 underline">
+                {isRecoveringPayment ? "Cancel recovery" : "Recover a prior payment"}
+              </button>
+              {isRecoveringPayment && <input aria-label="Base payment transaction hash" placeholder="0x… transaction hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)} maxLength={66} className="mt-2 w-full rounded-xl border border-blue-500/30 bg-black/40 p-3 text-xs text-white" />}
+            </div>
+          )}
+          {(premiumError || transactionError) && (
+            <p role="alert" className="mt-3 px-3 text-center text-xs text-red-300">{premiumError || transactionError}</p>
+          )}
+          {pendingPayment && (
+            <p className="mt-2 text-center text-xs text-blue-200">Payment submitted. Retry verification without sending another transfer. <a href={`https://basescan.org/tx/${pendingPayment}`} target="_blank" rel="noopener noreferrer" className="underline">View transaction</a></p>
+          )}
           {premiumContent && (
             <div className="mt-3 px-4 py-3 rounded-2xl border border-blue-500/30 bg-blue-500/10 text-blue-200 text-[10px] text-center">
               {premiumContent}
@@ -1295,7 +1265,7 @@ return (
                   <span className="text-[9px] text-white/40 uppercase tracking-[0.2em]">Network</span>
                   <div className="flex items-center gap-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse shadow-[0_0_8px_#4ade80]"></span>
-                    <span className="text-[9px] text-green-400 uppercase tracking-widest font-bold">Base Mainnet</span>
+                    <span className="text-[9px] text-green-400 uppercase tracking-widest font-bold">{chainId === 8453 ? "Base Mainnet" : "Switch to Base"}</span>
                   </div>
                 </div>
                 <div className="flex items-center justify-between mb-4 px-3 py-2 rounded-xl bg-blue-500/10 border border-blue-500/20">
@@ -1477,7 +1447,7 @@ return (
 
     <div className="mt-8 px-7 py-3 rounded-full border border-blue-500/30 bg-blue-500/10 backdrop-blur-xl shadow-[0_0_30px_rgba(37,99,235,0.2)]">
       <span className="text-[13px] font-black text-blue-400 tracking-[0.25em] uppercase">
-        ✦ {Math.max(streak, 1)} DAY — {getStreakBadge(streak)}
+        ✦ {Math.max(streak, 0)} DAY — {getStreakBadge(streak)}
       </span>
     </div>
 
@@ -1875,10 +1845,27 @@ return (
               disabled={isPaying}
               className="px-14 py-6 font-black rounded-full text-[10px] uppercase tracking-[0.3em] border border-blue-500/40 bg-blue-500/10 text-blue-300 hover:bg-blue-500/20 hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(37,99,235,0.2)]"
             >
-              {isPaying ? "Processing..." : "⚡ Premium Oracle — $0.001"}
+              {isPaying ? "Processing..." : (pendingPayment || isRecoveringPayment) ? "Verify existing payment" : "⚡ Premium Oracle — 0.001 USDC"}
             </button>
 
-            {premiumContent && (
+            {address && !pendingPayment && (
+            <p className="mt-1 text-center text-[10px] text-white/60">0.001 USDC on Base + network gas. Claiming an existing payment only requires a signature.</p>
+          )}
+          {address && !pendingPayment && (
+            <div className="mt-2 text-center">
+              <button type="button" disabled={isPaying} onClick={() => setIsRecoveringPayment((open) => !open)} className="text-xs text-blue-300 underline">
+                {isRecoveringPayment ? "Cancel recovery" : "Recover a prior payment"}
+              </button>
+              {isRecoveringPayment && <input aria-label="Base payment transaction hash" placeholder="0x… transaction hash" value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)} maxLength={66} className="mt-2 w-full rounded-xl border border-blue-500/30 bg-black/40 p-3 text-xs text-white" />}
+            </div>
+          )}
+          {(premiumError || transactionError) && (
+            <p role="alert" className="mt-3 px-3 text-center text-xs text-red-300">{premiumError || transactionError}</p>
+          )}
+          {pendingPayment && (
+            <p className="mt-2 text-center text-xs text-blue-200">Payment submitted. Retry verification without sending another transfer. <a href={`https://basescan.org/tx/${pendingPayment}`} target="_blank" rel="noopener noreferrer" className="underline">View transaction</a></p>
+          )}
+          {premiumContent && (
               <div className="px-6 py-4 rounded-2xl border border-blue-500/30 bg-blue-500/10 text-blue-200 text-sm text-center max-w-md">
                 {premiumContent}
               </div>
