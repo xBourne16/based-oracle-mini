@@ -16,7 +16,7 @@ type Message = { role: "user" | "assistant"; content: string };
 
 type Props = {
   wallet: {
-    address?: string; basename: string | null; chainId?: number; open: boolean;
+    address?: string; basename: string | null; chainId?: number; open: boolean; busy: boolean; error: string;
     onOpen: () => void; onClose: () => void; onDisconnect: () => void;
   };
   oracle: {
@@ -306,12 +306,13 @@ export default function OracleDashboard({ wallet, oracle, gm, premium, agent, pa
           <button className="bo-mobile-sound bo-icon-button" aria-label={sound.muted ? "Turn sound on" : "Turn sound off"} aria-pressed={!sound.muted} onClick={sound.onToggle}>{sound.muted ? "♪" : "♫"}</button>
           <div className={`bo-network-indicator ${connected && wallet.chainId !== 8453 ? "bo-network-warning" : ""}`}><span className="bo-dot-small"/>{connected && wallet.chainId !== 8453 ? "Switch to Base" : "Base Mainnet"}</div>
           <div ref={walletRef} className="bo-wallet">
-            <button className="bo-wallet-button" onClick={wallet.onOpen} aria-expanded={connected ? wallet.open : undefined}><span className="bo-wallet-mark" aria-hidden="true">▰</span><span>{wallet.address ? wallet.basename || shortHash(wallet.address) : "Connect wallet"}</span>{connected && <span aria-hidden="true">⌄</span>}</button>
+            <button className="bo-wallet-button" onClick={wallet.onOpen} disabled={wallet.busy} aria-expanded={connected ? wallet.open : undefined}><span className="bo-wallet-mark" aria-hidden="true">▰</span><span>{wallet.address ? wallet.basename || shortHash(wallet.address) : wallet.busy ? "Connecting…" : "Connect wallet"}</span>{connected && <span aria-hidden="true">⌄</span>}</button>
             {wallet.open && wallet.address && <div className="bo-wallet-popover"><div className="bo-alert-heading"><b>Connected wallet</b><button className="bo-close" onClick={wallet.onClose} aria-label="Close wallet details">×</button></div><p className="bo-wrap">{wallet.address}</p><button className="bo-button bo-button-secondary" onClick={copyWallet}>Copy address</button>{copyStatus && <p className="bo-small" role="status">{copyStatus}</p>}<button className="bo-button bo-button-secondary bo-danger-button" onClick={wallet.onDisconnect}>Disconnect</button></div>}
           </div>
         </div>
       </header>
       <main id="bo-main" className="bo-main">
+        {wallet.error && <div className="bo-alert bo-alert-error" role="alert">{wallet.error}</div>}
         <div className="bo-page-heading">
           <div><span className="bo-kicker"><span className="bo-status-dot"/>{section === "oracle" ? "DAILY TRANSMISSION" : section === "agents" ? "ONCHAIN IDENTITY" : section === "passport" ? "REGISTRY VERIFICATION" : section === "journey" ? "YOUR PROGRESSION" : "YOUR RECORDS"}</span><h1 ref={headingRef} tabIndex={-1}>{current.label}<span className="bo-title-period">.</span></h1><p>{section === "oracle" ? "Discover a message. Leave your mark on Base." : section === "agents" ? "Create and talk with your wallet-owned Oracle agent." : section === "passport" ? "Inspect, verify and share an agent identity on Base." : section === "journey" ? "Build your XP, discover cards and earn personal milestones." : "Return to the messages you have already revealed."}</p></div>
           {section === "oracle" && <span className="bo-heading-network"><span className="bo-base-logo" aria-hidden="true"/> Powered by Base</span>}

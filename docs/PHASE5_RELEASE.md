@@ -1,0 +1,27 @@
+# Based Oracle V2 — release checklist
+
+## This phase
+- Use Wagmi/Viem and Base/injected wallet connectors for a normal Base web app; a verified Farcaster SDK host is told when the UI is ready, and an explicit Connect click uses its wallet. A URL query flag is not trusted as host detection.
+- Publish the existing signed canonical Farcaster association, with Base mainnet and wallet capability declared. Remove the nonexistent webhook, empty owner declaration and duplicate Base app ID. Retire unused OnchainKit and old x402 libraries (premium still uses the existing direct USDC transfer, not the x402 protocol).
+- Limit actual streamed JSON bytes before parsing; reject invalid UTF-8, JSON, media types and oversized bodies. Verify Base chain before checking a premium signature. Pin Farcaster Quick Auth audience to the canonical domain (or explicit trusted server configuration).
+- Fail closed when Groq/Redis configuration is absent. The chat GET endpoint indicates configuration only, not external provider health. The UI preflights this before asking the wallet to sign.
+- Run the unit suite and production-build HTTP smoke tests on pull requests. The critical production dependency audit is a gate, not a claim that all advisories have been resolved.
+
+## Vercel owner action (never paste secret values into chat or GitHub)
+In the project settings, configure **Preview** and eventually **Production**:
+- `GROQ_API_KEY`
+- `UPSTASH_REDIS_REST_URL` (HTTPS endpoint)
+- `UPSTASH_REDIS_REST_TOKEN`
+- Optional: `GROQ_MODEL`, `BASE_RPC_URL` (server only), `FARCASTER_AUTH_DOMAIN` (trusted hostname, only if intentionally authenticating noncanonical preview).
+- Optional: `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (public project identifier; current Base/injected wallet list does not require it).
+
+Redeploy preview after environment changes. Use a separate test Redis database for preview so its limits do not consume production quota. GET /api/agent/chat must return configured:true. GET /api/premium-oracle must verify chain 8453. The signed production manifest domain must not be rewritten to a Vercel preview hostname.
+
+## Local / CI
+Node 24, npm ci, npm test, npx tsc --noEmit, npm run build. Start the isolated production build without real credentials and run `BO_TEST_URL=http://localhost:3000 node tests/release-http.cjs`. Existing Playwright scripts in tests/ use mocked RPC and injected-wallet fixtures; run all four with an installed Chromium browser. None authorize a transaction on Base.
+
+## Owner-only checks before main merge
+- Open the authenticated Vercel preview on desktop, mobile and Coinbase Wallet/Base web browser. Check normal wallet connect, account switching, disconnect, network correction and cancelling. Verify canonical Farcaster embed/host and assets; local development copies may omit public binary assets.
+- Simulate the four existing Base calls and attribution without spending money. Test real smart-account and EOA signature verification, transferred agent denial, real Redis replay/limits and Groq error handling. Review remaining dependency advisories.
+- Confirm any real-spend test individually, including gas and USDC amount. Check canonical receipt, recipient, amount and Builder Code attribution. Never use the wallet seed or private key in the app.
+- Verify all preview gates and agree the production environment configuration before merging this draft. If a release is faulty, use Vercel's previous deployment rollback and revert the merge rather than rewriting main history.

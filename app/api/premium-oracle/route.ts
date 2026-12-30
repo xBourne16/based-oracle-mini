@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isHash, TransactionReceiptNotFoundError, type Hash } from "viem";
 import { baseClient, verifyProof } from "../../lib/serverWallet";
 import { isPremiumPayment, premiumMessage } from "../../lib/premium";
+import { readBoundedJson } from "../../lib/requestBody";
 import { parseProof } from "../../lib/walletProof";
 
 export const runtime = "nodejs";
@@ -20,15 +21,15 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const raw = await request.text();
-    if (raw.length > 36_000) return reply({ error: "Request is too large." }, 413);
-    const body = JSON.parse(raw);
+    const parsed = await readBoundedJson(request, 36_000);
+    if (!parsed.ok) return reply({ error: parsed.error }, parsed.status);
+    const body = parsed.value as { hash?: unknown; proof?: unknown } | null;
     const hash = body?.hash;
     const proof = parseProof(body?.proof);
     if (typeof hash !== "string" || !isHash(hash) || !proof) return reply({ error: "Invalid payment claim." }, 400);
     const payload = { hash: hash.toLowerCase() as Hash };
-    if (!(await verifyProof(proof, "premium-claim", payload))) return reply({ error: "Wallet authorization failed." }, 401);
     if (await baseClient.getChainId() !== 8453) throw new Error("Wrong verification network");
+    if (!(await verifyProof(proof, "premium-claim", payload))) return reply({ error: "Wallet authorization failed." }, 401);
     const receipt = await baseClient.getTransactionReceipt({ hash: payload.hash });
     if (receipt.status !== "success") return reply({ error: "The payment transaction reverted.", code: "PAYMENT_FAILED" }, 422);
     if (!isPremiumPayment(receipt, proof.address)) {

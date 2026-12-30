@@ -2,7 +2,7 @@
 
 "use client"; 
 
-import { useConnectModal } from "@rainbow-me/rainbowkit";
+import { useOracleWallet } from "./hooks/useOracleWallet";
 import { useState, useEffect, useRef, useCallback } from "react";
 import OracleDashboard from "./components/OracleDashboard";
 import { ethers } from "ethers";
@@ -45,10 +45,7 @@ const [gmCooldown, setGmCooldown] =
   const { address, chainId } =
   useAccount();
 
-const connectModal = useConnectModal();
-
-const openConnectModal =
-  connectModal?.openConnectModal;
+const { connect: openConnectModal, busy: walletConnecting, error: walletError } = useOracleWallet();
 
 const { disconnect } =
   useDisconnect();
@@ -887,6 +884,9 @@ const downloadShareCard = async () => {
         agentId: createdAgent.id,
         messages: nextMessages.slice(-10).map(({ role, content }) => ({ role, content: content.slice(0, 1200) })),
       };
+      const availability = await fetch("/api/agent/chat", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      if (!availability.ok) throw new Error("AI conversation is currently unavailable. No wallet signature was requested.");
+      if (activeWallet.current !== address || activeAgent.current !== sentAgentId) return;
       const proof = await authorize("agent-chat", payload);
       const response = await fetch("/api/agent/chat", {
         method: "POST",
@@ -1015,7 +1015,7 @@ const downloadShareCard = async () => {
   };
 
   return <OracleDashboard
-    wallet={{ address, basename: baseName, chainId, open: isDropdownOpen, onOpen: openWalletModal, onClose: closeWalletDetails, onDisconnect: disconnectWallet }}
+    wallet={{ address, basename: baseName, chainId, busy: walletConnecting, error: walletError, open: isDropdownOpen, onOpen: openWalletModal, onClose: closeWalletDetails, onDisconnect: disconnectWallet }}
     oracle={{
       greeting, quote, drop: oracleDrop, lucky: luckyNumber,
       transaction: txHash, shareUrl, streak, rank: getStreakBadge(streak),

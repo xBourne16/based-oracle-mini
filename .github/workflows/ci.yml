@@ -1,0 +1,34 @@
+name: Based Oracle release checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - name: Verify HTTP routes with no live credentials
+        shell: bash
+        run: |
+          unset GROQ_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN
+          npm run start -- --hostname 127.0.0.1 --port 3210 > /tmp/oracle-release.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:3210/ > /dev/null; then break; fi
+            sleep 1
+          done
+          BO_TEST_URL=http://127.0.0.1:3210 node tests/release-http.cjs
+      - run: npm audit --omit=dev --audit-level=critical

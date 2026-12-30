@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readBoundedJson } from "../../../lib/requestBody";
 import { baseClient, verifyProof } from "../../../lib/serverWallet";
 import { parseProof } from "../../../lib/walletProof";
 import { IDENTITY_REGISTRY } from "../../../lib/oracle";
@@ -12,37 +13,43 @@ type ChatMessage = {
   content: string;
 };
 
+const reply = (body: object, init: { status?: number } = {}) => NextResponse.json(body, { ...init, headers: { "Cache-Control": "no-store" } });
+
+// Configuration readiness only; actual providers are verified during signed requests.
+export async function GET() {
+  const configured = Boolean(process.env.GROQ_API_KEY && chatLimitsConfigured());
+  return reply({ configured }, { status: configured ? 200 : 503 });
+}
+
 export async function POST(request: Request) {
   const apiKey = process.env.GROQ_API_KEY;
 
   if (!apiKey || !chatLimitsConfigured()) {
-    return NextResponse.json(
+    return reply(
       { error: "AI backend or its security limits are not configured." },
       { status: 503 }
     );
   }
 
   try {
-    const raw = await request.text();
-    if (raw.length > 48_000) {
-      return NextResponse.json({ error: "Request is too large." }, { status: 413 });
-    }
-    const body = JSON.parse(raw);
+    const parsed = await readBoundedJson(request, 64_000);
+    if (!parsed.ok) return reply({ error: parsed.error }, { status: parsed.status });
+    const body = parsed.value as { agentId?: unknown; messages?: unknown; proof?: unknown } | null;
     const agentId = parseAgentId(body?.agentId);
     const messages = body?.messages;
     const proof = parseProof(body?.proof);
-    if (agentId === null || body.agentId !== agentId ||
+    if (agentId === null || body?.agentId !== agentId ||
         !Array.isArray(messages) || messages.length < 1 || messages.length > 10 ||
-        !messages.every((message: ChatMessage) =>
+        !messages.every((message) =>
           (message?.role === "user" || message?.role === "assistant") &&
           typeof message.content === "string" && message.content.length <= 1200 && message.content.trim().length > 0
         ) || messages.at(-1)?.role !== "user" || !proof) {
-      return NextResponse.json({ error: "Invalid agent request." }, { status: 400 });
+      return reply({ error: "Invalid agent request." }, { status: 400 });
     }
     const payload = { agentId, messages: messages.map(({ role, content }: ChatMessage) => ({ role, content })) };
     if (await baseClient.getChainId() !== 8453) throw new Error("Wrong verification network");
     if (!(await verifyProof(proof, "agent-chat", payload))) {
-      return NextResponse.json({ error: "Wallet authorization failed." }, { status: 401 });
+      return reply({ error: "Wallet authorization failed." }, { status: 401 });
     }
     const blockNumber = await baseClient.getBlockNumber({ cacheTime: 0 });
     const owner = await baseClient.readContract({
@@ -52,10 +59,10 @@ export async function POST(request: Request) {
       args: [BigInt(agentId)], blockNumber,
     });
     if (owner.toLowerCase() !== proof.address.toLowerCase()) {
-      return NextResponse.json({ error: "Only the current owner may chat with this agent." }, { status: 403 });
+      return reply({ error: "Only the current owner may chat with this agent." }, { status: 403 });
     }
     if (!(await admitChat(proof.address, proof.nonce))) {
-      return NextResponse.json({ error: "Request already used or chat limit reached. Please try later." }, { status: 429 });
+      return reply({ error: "Request already used or chat limit reached. Please try later." }, { status: 429 });
     }
 
     // Resolve personality from the registry, not a client-provided prompt.
@@ -87,7 +94,7 @@ export async function POST(request: Request) {
 
     if (!response.ok) {
       console.error("Groq API returned status", response.status);
-      return NextResponse.json(
+      return reply(
         {
           error:
             response.status === 429
@@ -98,14 +105,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const reply = String(data?.choices?.[0]?.message?.content || "").trim();
+    const answer = String(data?.choices?.[0]?.message?.content || "").trim();
 
-    return NextResponse.json({
-      reply: reply || "The oracle is silent. Ask again.",
+    return reply({
+      reply: answer || "The oracle is silent. Ask again.",
     });
   } catch (error) {
     console.error("Agent chat verification or upstream request failed");
-    return NextResponse.json(
+    return reply(
       { error: "The agent service is unavailable. Try again later." },
       { status: 503 }
     );
