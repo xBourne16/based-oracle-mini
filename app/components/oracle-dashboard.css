@@ -194,3 +194,48 @@ body { margin: 0; color: var(--bo-text); background: var(--bo-bg); }
 }
 @media (max-width: 355px) { .bo-header-brand .bo-brand { font-size: 13px; }.bo-header-brand .bo-brand-symbol { display: none; }.bo-wallet-button { max-width: 132px; }.bo-mobile-sound { min-width: 33px; width:33px; }.bo-stat > div > span { font-size: 9px; }.bo-oracle-copy h2 { font-size: 32px; }.bo-oracle-summary .bo-summary-icon { display: none; } }
 @media (prefers-reduced-motion: reduce) { .bo-app *, .bo-app *::before, .bo-app *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* Phase 3 — agent archetypes and public Soul Passport */
+.bo-archetypes { min-width: 0; padding: 0; margin: 0; border: 0; }
+.bo-archetypes legend { font-size: 13px; color: #e5edff; font-weight: 700; }
+.bo-archetypes > p { margin: 4px 0 10px; color: var(--bo-muted); font-size: 12px; }
+.bo-archetype-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.bo-archetype-option { position: relative; display: flex; gap: 8px; min-width: 0; align-items: center; cursor: pointer; background: #101827; border: 1px solid #303e58; border-radius: 10px; padding: 12px 9px; }
+.bo-archetype-option:hover { border-color: #6085c8; }
+.bo-archetype-option:focus-within { outline: 2px solid #8ab0ff; outline-offset: 2px; }
+.bo-archetype-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.bo-archetype-selected { background: #172e56; border-color: #709dff; box-shadow: inset 0 0 0 1px #6093ff4a; }
+.bo-archetype-mark { display: grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; border-radius: 8px; background: #233656; color: #a6c5ff; font-size: 21px; }
+.bo-archetype-option b { display: block; font-size: 12px; color: #e7efff; }
+.bo-archetype-option small { display: block; color: var(--bo-muted); font-size: 10px; line-height: 1.35; margin-top: 3px; }
+.bo-agent-recovery { padding: 0 22px 20px; }
+.bo-passport-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.35fr); align-items: start; gap: 18px; }
+.bo-passport-lookup { padding: 23px; min-width: 0; display: grid; gap: 14px; }
+.bo-passport-lookup h2 { font-size: 23px; }
+.bo-passport-lookup > p { font-size: 13px; color: var(--bo-muted); line-height: 1.6; }
+.bo-passport-form { display: grid; gap: 12px; }
+.bo-passport-result { min-width: 0; overflow: hidden; scroll-margin-top: 75px; }
+.bo-passport-empty { min-height: 370px; }
+.bo-passport-orb { display: grid; place-items: center; flex-shrink: 0; width: 75px; height: 75px; border: 1px solid #88b4ff; color: #ecf5ff; border-radius: 22px; background: radial-gradient(circle at 35% 20%,#78afff,#2154b8 40%,#111e42 77%); box-shadow: 0 0 30px #397aff47,inset 0 0 15px #83b3ff5c; font-size: 36px; }
+.bo-passport-art { background: radial-gradient(ellipse at 80% 5%,#1b438b 0,transparent 55%),linear-gradient(140deg,#182b4c,#0b1324 62%,#101d35); border-bottom: 1px solid #2d456c; padding: 25px; display: grid; gap: 12px; position: relative; }
+.bo-passport-art::after { content: ""; pointer-events: none; position: absolute; inset: 0; background: repeating-linear-gradient(0deg,transparent,transparent 24px,#608bdf12 25px); }
+.bo-passport-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; position: relative; z-index: 1; }
+.bo-passport-top > span:first-child { font-size: 14px; letter-spacing: -.04em; font-weight: 850; font-style: italic; }
+.bo-passport-verified { color: #81f0cb; border: 1px solid #3d927d; background: #12352e; padding: 5px 8px; border-radius: 7px; font-size: 11px; font-weight: 650; }
+.bo-passport-art .bo-passport-orb { margin: 12px 0 5px; }
+.bo-passport-art h2 { font-size: clamp(24px,3vw,42px); line-height: 1.12; overflow-wrap: anywhere; position: relative; z-index: 1; }
+.bo-passport-archetype { color: #b1caff !important; font-size: 13px; overflow-wrap: anywhere; }
+.bo-passport-serial { border-top: 1px solid #3c527a; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding-top: 16px; }
+.bo-passport-serial span { font: 10px ui-monospace,monospace; letter-spacing: .13em; color: #abc0e2; }.bo-passport-serial strong { color: #e9f0ff; font-size: 19px; overflow-wrap: anywhere; }
+.bo-passport-details { padding: 23px; display: grid; gap: 15px; }
+.bo-passport-description { overflow-wrap: anywhere; color: #c7d5ed !important; white-space: pre-wrap; font-size: 14px; }
+.bo-passport-fields { display: grid; gap: 0; margin: 0; }
+.bo-passport-fields > div { border-top: 1px solid #26354d; padding: 12px 0; display: grid; gap: 5px; min-width: 0; }
+.bo-passport-fields dt { color: var(--bo-muted); font-size: 11px; }.bo-passport-fields dd { margin: 0; font: 12px ui-monospace,monospace; color: #dfeaff; overflow-wrap: anywhere; }
+.bo-passport-fields .bo-link { font-size: 12px !important; overflow-wrap: anywhere; white-space: normal; }
+.bo-passport-actions { display: flex; flex-wrap: wrap; gap: 8px; }.bo-passport-actions .bo-button { flex: 1 1 120px; }
+.bo-passport-adopt { width: 100%; }
+@media (max-width: 1170px) and (min-width: 901px) { .bo-archetype-options { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .bo-mobile-nav { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; } }
+@media (max-width: 710px) { .bo-passport-grid { grid-template-columns: 1fr; gap: 13px; }.bo-passport-lookup,.bo-passport-details { padding: 16px; }.bo-passport-art { padding: 18px; }.bo-passport-empty { min-height: 250px; } }
+@media (max-width: 355px) { .bo-archetype-option { padding: 9px 6px; gap: 5px; }.bo-archetype-mark { flex-basis: 24px; width: 24px; height: 24px; font-size: 16px; }.bo-archetype-option b { font-size: 11px; }.bo-mobile-nav { padding-left: 5px; padding-right: 5px; gap: 3px; }.bo-mobile-nav button { font-size: 10px; } }

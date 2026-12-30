@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { isHash } from "viem";
 import type { OracleDrop } from "../lib/oracle";
+import { ARCHETYPES, type ArchetypeId, type SoulPassport } from "../lib/agentProfile";
+import PassportWorkspace from "./SoulPassport";
 import "./oracle-dashboard.css";
 
-type Section = "oracle" | "agents" | "history";
+type Section = "oracle" | "agents" | "passport" | "history";
 type HistoryEntry = { quote: string; luckyNumber: number; txHash: string; date: string };
-type Agent = { id: string; hash: string };
+type Agent = { id: string; hash?: string };
 type Message = { role: "user" | "assistant"; content: string };
 
 type Props = {
@@ -33,12 +35,13 @@ type Props = {
     onRecovery: () => void; onHash: (hash: string) => void; onClaim: () => void;
   };
   agent: {
-    created: Agent | null; name: string; description: string; busy: boolean; error: string;
+    created: Agent | null; name: string; description: string; archetype: ArchetypeId; onArchetype: (value: ArchetypeId) => void; busy: boolean; error: string;
     formOpen: boolean; messages: Message[]; input: string; replying: boolean;
     onOpen: () => void; onClose: () => void; onName: (name: string) => void;
     onDescription: (description: string) => void; onCreate: () => void;
     onInput: (input: string) => void; onSend: () => void;
   };
+  passport: { lookup: (id: string) => Promise<SoulPassport>; onUseAgent: (passport: SoulPassport) => Promise<void> };
   history: HistoryEntry[];
   sound: { muted: boolean; onToggle: () => Promise<void> | void };
 };
@@ -46,6 +49,7 @@ type Props = {
 const nav: { id: Section; label: string; short: string; mark: string }[] = [
   { id: "oracle", label: "Oracle Chamber", short: "Oracle", mark: "✦" },
   { id: "agents", label: "Agent Forge", short: "Agents", mark: "◇" },
+  { id: "passport", label: "Soul Passport", short: "Passport", mark: "▤" },
   { id: "history", label: "Transmission History", short: "History", mark: "≡" },
 ];
 
@@ -171,7 +175,7 @@ function Premium({ premium, connected }: { premium: Props["premium"]; connected:
   </section>;
 }
 
-function AgentWorkspace({ agent, wallet }: { agent: Props["agent"]; wallet: Props["wallet"] }) {
+function AgentWorkspace({ agent, wallet, onPassport }: { agent: Props["agent"]; wallet: Props["wallet"]; onPassport: (id: string) => void }) {
   const chatRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
@@ -188,19 +192,21 @@ function AgentWorkspace({ agent, wallet }: { agent: Props["agent"]; wallet: Prop
   const showForm = !agent.created || agent.formOpen;
   return <div className="bo-agent-grid">
     <section className="bo-panel bo-agent-panel">
-      <div className="bo-agent-banner"><span className="bo-agent-emblem" aria-hidden="true">◇</span><div><span className="bo-kicker">ERC-8004 · BASE</span><h2>{agent.created ? `Oracle Agent #${agent.created.id}` : "Create your Oracle"}</h2><p>{agent.created ? "The last agent created in this browser for this wallet." : "Register an onchain agent identity owned by your wallet."}</p></div></div>
+      <div className="bo-agent-banner"><span className="bo-agent-emblem" aria-hidden="true">◇</span><div><span className="bo-kicker">ERC-8004 · BASE</span><h2>{agent.created ? `Oracle Agent #${agent.created.id}` : "Create your Oracle"}</h2><p>{agent.created ? "The agent selected on this device for this wallet." : "Register an onchain agent identity owned by your wallet."}</p></div></div>
       {agent.created && <div className="bo-agent-record">
         <div><span className="bo-label">Agent ID</span><strong className="bo-wrap">#{agent.created.id}</strong></div>
-        <div><span className="bo-label">Registration</span><ExplorerLink hash={agent.created.hash}>View on Base</ExplorerLink></div>
+        <div><span className="bo-label">Registration</span>{agent.created.hash ? <ExplorerLink hash={agent.created.hash}>View on Base</ExplorerLink> : <button className="bo-link" onClick={() => onPassport(agent.created!.id)}>Verify identity</button>}</div>
       </div>}
       {showForm ? <form className="bo-agent-form" onSubmit={create}>
         {agent.created && <div className="bo-form-head"><h3>Register another agent</h3><button type="button" onClick={agent.onClose} disabled={agent.busy} className="bo-link">Cancel</button></div>}
         <label className="bo-field"><span>Agent name <small>{agent.name.length}/80</small></span><input value={agent.name} onChange={e => agent.onName(e.target.value)} maxLength={80} minLength={3} required disabled={agent.busy}/></label>
         <label className="bo-field"><span>Agent description <small>{agent.description.length}/280</small></span><textarea value={agent.description} onChange={e => agent.onDescription(e.target.value)} maxLength={280} minLength={12} rows={4} required disabled={agent.busy}/></label>
-        <div className="bo-inset"><b>Registration on Base</b><p>Creates an ERC-8004 identity. Network gas applies. The latest created agent is saved on this device.</p></div>
+        <fieldset className="bo-archetypes"><legend>Agent archetype</legend><p>Choose a personality for its AI conversations.</p><div className="bo-archetype-options">{ARCHETYPES.map(role => <label key={role.id} className={`bo-archetype-option ${agent.archetype === role.id ? "bo-archetype-selected" : ""}`}><input type="radio" name="archetype" value={role.id} checked={agent.archetype === role.id} onChange={() => agent.onArchetype(role.id)} disabled={agent.busy}/><span aria-hidden="true" className="bo-archetype-mark">{role.mark}</span><span><b>{role.name}</b><small>{role.focus}</small></span></label>)}</div></fieldset>
+        <div className="bo-inset"><b>Registration on Base</b><p>Creates an ERC-8004 identity with public name, description and archetype in metadata. Network gas applies. Do not include private information.</p></div>
         {agent.error && <p role="alert" className="bo-alert bo-alert-error">{agent.error}</p>}
-        <Button type="submit" disabled={agent.busy || agent.name.trim().length < 3 || agent.description.trim().length < 12}>{agent.busy ? "Awaiting confirmation…" : wallet.address ? "Register agent" : "Connect wallet"} <span aria-hidden="true">↗</span></Button>
-      </form> : <div className="bo-agent-form"><Button secondary onClick={agent.onOpen}>Register another agent <span aria-hidden="true">+</span></Button></div>}
+        <Button type="submit" disabled={agent.busy || agent.replying || agent.name.trim().length < 3 || agent.description.trim().length < 12}>{agent.busy ? "Awaiting confirmation…" : wallet.address ? "Register agent" : "Connect wallet"} <span aria-hidden="true">↗</span></Button>
+      </form> : <div className="bo-agent-form"><Button onClick={() => onPassport(agent.created!.id)}>View Soul Passport <span aria-hidden="true">→</span></Button><Button secondary onClick={agent.onOpen} disabled={agent.replying}>Register another agent <span aria-hidden="true">+</span></Button></div>}
+      <div className="bo-agent-recovery"><button className="bo-link" onClick={() => onPassport("")}>Already own an agent? Look up its ID ↗</button></div>
     </section>
     <section className="bo-panel bo-chat-panel">
       <div className="bo-panel-head"><span className="bo-mini-mark" aria-hidden="true">✦</span><span className="bo-pill bo-pill-neutral">{agent.created ? "Wallet authorization" : "Requires agent"}</span></div>
@@ -213,8 +219,8 @@ function AgentWorkspace({ agent, wallet }: { agent: Props["agent"]; wallet: Prop
         </div>
         <form className="bo-chat-form" onSubmit={send}>
           <label className="bo-visually-hidden" htmlFor="oracle-chat-input">Your message</label>
-          <input id="oracle-chat-input" value={agent.input} onChange={e => agent.onInput(e.target.value)} placeholder="Ask your Oracle…" maxLength={1200} disabled={agent.replying}/>
-          <button type="submit" className="bo-icon-button bo-send" aria-label="Send message" disabled={!agent.input.trim() || agent.replying}>↑</button>
+          <input id="oracle-chat-input" value={agent.input} onChange={e => agent.onInput(e.target.value)} placeholder="Ask your Oracle…" maxLength={1200} disabled={agent.replying || agent.busy}/>
+          <button type="submit" className="bo-icon-button bo-send" aria-label="Send message" disabled={!agent.input.trim() || agent.replying || agent.busy}>↑</button>
         </form>
         <p className="bo-small">Each request requires a wallet signature. AI guidance is for entertainment, not financial advice.</p>
       </> : <div className="bo-feature-empty"><div className="bo-agent-emblem" aria-hidden="true">✧</div><h3>Your agent awaits.</h3><p>Register an agent to unlock the conversation workspace. No private keys or seed phrases are needed.</p></div>}
@@ -232,8 +238,13 @@ function HistoryWorkspace({ history, connected, onConsult, onConnect }: { histor
   </section>;
 }
 
-export default function OracleDashboard({ wallet, oracle, gm, premium, agent, history, sound }: Props) {
+export default function OracleDashboard({ wallet, oracle, gm, premium, agent, passport, history, sound }: Props) {
   const [section, setSection] = useState<Section>("oracle");
+  const [passportRequest, setPassportRequest] = useState({ id: "", key: 0 });
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("passport");
+    if (id !== null) { setPassportRequest({ id, key: 1 }); setSection("passport"); }
+  }, []);
   const [copyStatus, setCopyStatus] = useState("");
   const walletRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -243,10 +254,18 @@ export default function OracleDashboard({ wallet, oracle, gm, premium, agent, hi
   const changeSection = (id: Section) => {
     setSection(id);
     wallet.onClose();
+    if (id !== "passport") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("passport")) { url.searchParams.delete("passport"); window.history.replaceState(window.history.state, "", url.toString()); }
+    }
     if (id !== section) {
       window.scrollTo({ top: 0, behavior: "instant" });
       requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
     }
+  };
+  const openPassport = (id: string) => {
+    setPassportRequest(previous => ({ id, key: previous.key + 1 }));
+    changeSection("passport");
   };
   useEffect(() => {
     setCopyStatus("");
@@ -286,7 +305,7 @@ export default function OracleDashboard({ wallet, oracle, gm, premium, agent, hi
       </header>
       <main id="bo-main" className="bo-main">
         <div className="bo-page-heading">
-          <div><span className="bo-kicker"><span className="bo-status-dot"/>{section === "oracle" ? "DAILY TRANSMISSION" : section === "agents" ? "ONCHAIN IDENTITY" : "YOUR RECORDS"}</span><h1 ref={headingRef} tabIndex={-1}>{current.label}<span className="bo-title-period">.</span></h1><p>{section === "oracle" ? "Discover a message. Leave your mark on Base." : section === "agents" ? "Create and talk with your wallet-owned Oracle agent." : "Return to the messages you have already revealed."}</p></div>
+          <div><span className="bo-kicker"><span className="bo-status-dot"/>{section === "oracle" ? "DAILY TRANSMISSION" : section === "agents" ? "ONCHAIN IDENTITY" : section === "passport" ? "REGISTRY VERIFICATION" : "YOUR RECORDS"}</span><h1 ref={headingRef} tabIndex={-1}>{current.label}<span className="bo-title-period">.</span></h1><p>{section === "oracle" ? "Discover a message. Leave your mark on Base." : section === "agents" ? "Create and talk with your wallet-owned Oracle agent." : section === "passport" ? "Inspect, verify and share an agent identity on Base." : "Return to the messages you have already revealed."}</p></div>
           {section === "oracle" && <span className="bo-heading-network"><span className="bo-base-logo" aria-hidden="true"/> Powered by Base</span>}
         </div>
         {section === "oracle" ? <>
@@ -302,7 +321,7 @@ export default function OracleDashboard({ wallet, oracle, gm, premium, agent, hi
             </div>
             <div className="bo-side-column"><DailyGM gm={gm} connected={connected}/><Premium premium={premium} connected={connected}/></div>
           </div>
-        </> : section === "agents" ? <AgentWorkspace agent={agent} wallet={wallet}/> : <HistoryWorkspace history={validHistory} connected={connected} onConsult={() => changeSection("oracle")} onConnect={wallet.onOpen}/>}
+        </> : section === "agents" ? <AgentWorkspace agent={agent} wallet={wallet} onPassport={openPassport}/> : section === "passport" ? <PassportWorkspace key={passportRequest.key} initialId={passportRequest.id} wallet={wallet.address} activeAgentId={agent.created?.id} agentBusy={agent.busy || agent.replying} lookup={passport.lookup} onUse={passport.onUseAgent} onForge={() => changeSection("agents")}/> : <HistoryWorkspace history={validHistory} connected={connected} onConsult={() => changeSection("oracle")} onConnect={wallet.onOpen}/>}
         <footer className="bo-footer"><span>BASED<span className="bo-brand-dot">.</span>ORACLE</span><span>Oracle readings are entertainment, not financial advice.</span><a href="https://basescan.org/" target="_blank" rel="noopener noreferrer">Base explorer ↗</a></footer>
       </main>
     </div>

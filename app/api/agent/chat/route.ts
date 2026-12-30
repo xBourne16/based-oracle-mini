@@ -3,6 +3,7 @@ import { baseClient, verifyProof } from "../../../lib/serverWallet";
 import { parseProof } from "../../../lib/walletProof";
 import { IDENTITY_REGISTRY } from "../../../lib/oracle";
 import { admitChat, chatLimitsConfigured } from "../../../lib/chatLimits";
+import { agentSystemPrompt, identityReadAbi, parseAgentId, parseInlineProfile } from "../../../lib/agentProfile";
 
 export const runtime = "nodejs";
 
@@ -27,10 +28,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Request is too large." }, { status: 413 });
     }
     const body = JSON.parse(raw);
-    const agentId = body?.agentId;
+    const agentId = parseAgentId(body?.agentId);
     const messages = body?.messages;
     const proof = parseProof(body?.proof);
-    if (typeof agentId !== "string" || !/^\d{1,78}$/.test(agentId) || BigInt(agentId) >= (BigInt(2) ** BigInt(256)) ||
+    if (agentId === null || body.agentId !== agentId ||
         !Array.isArray(messages) || messages.length < 1 || messages.length > 10 ||
         !messages.every((message: ChatMessage) =>
           (message?.role === "user" || message?.role === "assistant") &&
@@ -43,12 +44,12 @@ export async function POST(request: Request) {
     if (!(await verifyProof(proof, "agent-chat", payload))) {
       return NextResponse.json({ error: "Wallet authorization failed." }, { status: 401 });
     }
+    const blockNumber = await baseClient.getBlockNumber({ cacheTime: 0 });
     const owner = await baseClient.readContract({
       address: IDENTITY_REGISTRY,
-      abi: [{ type: "function", name: "ownerOf", stateMutability: "view",
-        inputs: [{ name: "tokenId", type: "uint256" }], outputs: [{ name: "owner", type: "address" }] }],
+      abi: identityReadAbi,
       functionName: "ownerOf",
-      args: [BigInt(agentId)],
+      args: [BigInt(agentId)], blockNumber,
     });
     if (owner.toLowerCase() !== proof.address.toLowerCase()) {
       return NextResponse.json({ error: "Only the current owner may chat with this agent." }, { status: 403 });
@@ -57,12 +58,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Request already used or chat limit reached. Please try later." }, { status: 429 });
     }
 
-    const systemPrompt =
-      `You are Base Oracle Agent #${agentId}, an ERC-8004 agent on Base. ` +
-      "Reply in the same language as the user. Give concise, imaginative but " +
-      "responsible guidance. Never promise profits, predict guaranteed financial " +
-      "outcomes, or request private keys or seed phrases. Clearly label " +
-      "entertainment-style prophecies as non-financial advice.";
+    // Resolve personality from the registry, not a client-provided prompt.
+    // A legacy/external URI works with the original neutral persona.
+    const uri = await baseClient.readContract({
+      address: IDENTITY_REGISTRY, abi: identityReadAbi, functionName: "tokenURI", args: [BigInt(agentId)], blockNumber,
+    });
+    const systemPrompt = agentSystemPrompt(agentId, parseInlineProfile(uri));
 
     const response = await fetch(
       "https://api.groq.com/openai/v1/chat/completions",

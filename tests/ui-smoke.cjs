@@ -44,6 +44,8 @@ if (process.env.BO_CHROMIUM_EXECUTABLE) {
         await page.getByRole("button", { name: "Connect to consult", exact: true }).click();
         await page.getByRole("dialog").waitFor();
         assert.equal(await page.getByRole("dialog").count(), 1);
+        await page.getByRole("dialog").getByRole("button", { name: /Base/i }).waitFor();
+        await page.getByRole("dialog").getByRole("button", { name: /Browser Wallet/i }).waitFor();
         assert.deepEqual(errors, []);
         console.log(width + "x" + height + ": passed");
       } finally { await page.close(); }

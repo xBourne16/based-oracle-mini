@@ -20,6 +20,7 @@ import {
 import { encodeFunctionData, isHash, type Hash } from "viem";
 import { IDENTITY_REGISTRY, registeredAgentId, requireSuccess, selectOracleDrop } from "./lib/oracle";
 import { proofMessage, type ProofPurpose } from "./lib/walletProof";
+import { buildRegistration, DEFAULT_ARCHETYPE, parseAgentId, readPassport, type ArchetypeId, type SoulPassport } from "./lib/agentProfile";
 import { useX402Payment } from "@/app/hooks/useX402Payment";
 
 export default function Home() {
@@ -89,16 +90,21 @@ const { switchChainAsync } =
   const [premiumContent, setPremiumContent] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState(false);
   const [isCreatingAgent, setIsCreatingAgent] = useState(false);
+  const [isSelectingAgent, setIsSelectingAgent] = useState(false);
+  const selectionLock = useRef(false);
   const [isAgentForgeOpen, setIsAgentForgeOpen] = useState(false);
   const [agentName, setAgentName] = useState("Oracle Agent");
   const [agentDescription, setAgentDescription] = useState(
     "An onchain oracle agent created on Base."
   );
   const [agentForgeError, setAgentForgeError] = useState("");
+  const [archetype, setArchetype] = useState<ArchetypeId>(DEFAULT_ARCHETYPE);
   const [createdAgent, setCreatedAgent] = useState<{
     id: string;
-    hash: `0x${string}`;
+    hash?: `0x${string}`;
   } | null>(null);
+  const activeAgent = useRef(createdAgent?.id);
+  activeAgent.current = createdAgent?.id;
   const [agentInput, setAgentInput] = useState("");
   const [agentMessages, setAgentMessages] = useState<
     { role: "user" | "assistant"; content: string }[]
@@ -232,6 +238,7 @@ const ERC8004_IDENTITY_REGISTRY = IDENTITY_REGISTRY;
     setPremiumError("");
     setTransactionError("");
     setCreatedAgent(null);
+    setAgentForgeError("");
     setIsAgentForgeOpen(false);
     setAgentMessages([]);
     setAgentInput("");
@@ -264,8 +271,9 @@ const ERC8004_IDENTITY_REGISTRY = IDENTITY_REGISTRY;
       const pending = localStorage.getItem(`oracle_pending_payment_${address.toLowerCase()}`);
       if (pending && isHash(pending)) setPendingPayment(pending);
       const agent = JSON.parse(localStorage.getItem(`oracle_agent_${address.toLowerCase()}`) || "null");
-      if (agent && typeof agent.id === "string" && /^\d{1,78}$/.test(agent.id) && typeof agent.hash === "string" && isHash(agent.hash)) {
-        setCreatedAgent(agent);
+      if (agent && parseAgentId(agent.id) !== null) {
+        const id = parseAgentId(agent.id)!;
+        setCreatedAgent({ id, ...(typeof agent.hash === "string" && isHash(agent.hash) ? { hash: agent.hash } : {}) });
       }
     } catch { /* Ignore unavailable or malformed browser storage. */ }
   }, [address]);
@@ -766,6 +774,7 @@ const downloadShareCard = async () => {
   };
 
   const handleCreateAgent = async () => {
+    if (isCreatingAgent || isAgentReplying || selectionLock.current) return;
     const name = agentName.trim();
     const description = agentDescription.trim();
 
@@ -788,19 +797,7 @@ const downloadShareCard = async () => {
         await switchChainAsync({ chainId: 8453 });
       }
 
-      const registration = {
-        type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
-        name: name.slice(0, 80),
-        description: description.slice(0, 280),
-        image: `${siteOrigin}/oracle-logo.png`,
-        services: [],
-        supportedTrust: ["reputation"],
-      };
-
-      const agentURI =
-        `data:application/json,${encodeURIComponent(
-          JSON.stringify(registration)
-        )}`;
+      const agentURI = buildRegistration(name, description, archetype, `${siteOrigin || "https://mini.basedoracle.space"}/oracle-logo.png`);
 
       const registerData = encodeFunctionData({
         abi: [{
@@ -841,9 +838,36 @@ const downloadShareCard = async () => {
     }
   };
 
+  const lookupPassport = useCallback(async (id: string) => {
+    if (!publicClient) throw new Error("Base public client is unavailable.");
+    return readPassport(publicClient, IDENTITY_REGISTRY, id);
+  }, [publicClient]);
+
+  const usePassportAgent = async (passport: SoulPassport) => {
+    if (!address || isCreatingAgent || isAgentReplying || selectionLock.current) throw new Error("Connect your wallet and finish any ongoing agent request.");
+    selectionLock.current = true;
+    setIsSelectingAgent(true);
+    try {
+      // Re-read before adoption: a previously displayed snapshot may be stale.
+      const current = await lookupPassport(passport.agentId);
+      if (activeWallet.current !== address || current.owner !== address.toLowerCase()) throw new Error("This wallet is not the current owner.");
+      const agent = { id: current.agentId, ...(createdAgent?.id === current.agentId && createdAgent.hash ? { hash: createdAgent.hash } : {}) };
+      try { localStorage.setItem(`oracle_agent_${address.toLowerCase()}`, JSON.stringify(agent)); } catch {}
+      setCreatedAgent(agent);
+      setAgentMessages([]);
+      setAgentInput("");
+      setAgentForgeError("");
+      setIsAgentForgeOpen(false);
+    } finally {
+      selectionLock.current = false;
+      setIsSelectingAgent(false);
+    }
+  };
+
   const handleAgentMessage = async () => {
     const content = agentInput.trim();
-    if (!createdAgent || !content || isAgentReplying) return;
+    if (!createdAgent || !content || !address || isAgentReplying || isCreatingAgent || selectionLock.current) return;
+    const sentAgentId = createdAgent.id;
 
     const nextMessages = [
       ...agentMessages,
@@ -868,7 +892,7 @@ const downloadShareCard = async () => {
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Agent request failed");
-      if (activeWallet.current !== address) return;
+      if (activeWallet.current !== address || activeAgent.current !== sentAgentId) return;
 
       setAgentMessages((current) => [
         ...current,
@@ -876,7 +900,7 @@ const downloadShareCard = async () => {
       ]);
     } catch (error) {
       console.error("Agent chat failed:", error);
-      if (activeWallet.current !== address) return;
+      if (activeWallet.current !== address || activeAgent.current !== sentAgentId) return;
       setAgentMessages((current) => [
         ...current,
         {
@@ -1002,12 +1026,13 @@ const downloadShareCard = async () => {
       onRecovery: () => { setIsRecoveringPayment((open) => !open); setRecoveryHash(""); setPremiumError(""); },
     }}
     agent={{
-      created: createdAgent, name: agentName, description: agentDescription, busy: isCreatingAgent, error: agentForgeError,
+      created: createdAgent, name: agentName, description: agentDescription, archetype, onArchetype: setArchetype, busy: isCreatingAgent || isSelectingAgent, error: agentForgeError,
       formOpen: isAgentForgeOpen, messages: agentMessages, input: agentInput, replying: isAgentReplying,
       onOpen: openAgentForge, onClose: () => { setIsAgentForgeOpen(false); setAgentForgeError(""); },
       onName: setAgentName, onDescription: setAgentDescription, onCreate: handleCreateAgent,
       onInput: setAgentInput, onSend: handleAgentMessage,
     }}
+    passport={{ lookup: lookupPassport, onUseAgent: usePassportAgent }}
     history={oracleHistory}
     sound={{ muted: isMuted, onToggle: toggleSound }}
   />;
