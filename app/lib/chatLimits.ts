@@ -1,7 +1,27 @@
 // Distributed, atomic limits: serverless instances must share one Redis store.
 // No in-memory fallback: if the store is absent/unreachable, paid AI calls stop.
+// The Vercel Marketplace installs KV_REST_API_* rather than UPSTASH_*.
+// Resolve complete credential pairs only; never combine different databases
+// or accidentally use the read-only token for atomic rate-limit writes.
+function redisCredentials() {
+  const pairs = [
+    [process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN],
+    [process.env.KV_REST_API_URL, process.env.KV_REST_API_TOKEN],
+  ];
+  for (const [url, token] of pairs) {
+    if (!url || !token?.trim()) continue;
+    try {
+      const endpoint = new URL(url);
+      if (endpoint.protocol === "https:" && !endpoint.username && !endpoint.password) {
+        return { url, token };
+      }
+    } catch { /* Ignore malformed configuration, not runtime errors. */ }
+  }
+  return null;
+}
+
 export function chatLimitsConfigured() {
-  return Boolean(process.env.UPSTASH_REDIS_REST_URL?.startsWith("https://") && process.env.UPSTASH_REDIS_REST_TOKEN);
+  return redisCredentials() !== null;
 }
 
 const LIMIT_SCRIPT = `
@@ -17,9 +37,11 @@ return 1
 `;
 
 export async function admitChat(address: string, nonce: string) {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token || !url.startsWith("https://")) throw new Error("Chat limits are not configured");
+  const credentials = redisCredentials();
+  if (!credentials) throw new Error("Chat limits are not configured");
+  const { url, token } = credentials;
+  // Shared database = shared nonce, wallet and global limits across preview
+  // and production. This preserves the shared Groq key budget and replay guard.
   const wallet = address.toLowerCase();
   const response = await fetch(url, {
     method: "POST",

@@ -10,12 +10,12 @@
 ## Vercel owner action (never paste secret values into chat or GitHub)
 In the project settings, configure **Preview** and eventually **Production**:
 - `GROQ_API_KEY`
-- `UPSTASH_REDIS_REST_URL` (HTTPS endpoint)
-- `UPSTASH_REDIS_REST_TOKEN`
+- Marketplace Upstash Redis: `KV_REST_API_URL` (HTTPS) and `KV_REST_API_TOKEN` (write token) are automatically created when the database is linked to this project. No manual copy required.
+- Alternatively, a direct Upstash database uses the complete pair `UPSTASH_REDIS_REST_URL` (HTTPS) and `UPSTASH_REDIS_REST_TOKEN`. A complete valid direct pair takes precedence. Neither pair is mixed with the other; the read-only token is not accepted.
 - Optional: `GROQ_MODEL`, `BASE_RPC_URL` (server only), `FARCASTER_AUTH_DOMAIN` (trusted hostname, only if intentionally authenticating noncanonical preview).
 - Optional: `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (public project identifier; current Base/injected wallet list does not require it).
 
-Redeploy preview after environment changes. Use a separate test Redis database for preview so its limits do not consume production quota. GET /api/agent/chat must return configured:true. GET /api/premium-oracle must verify chain 8453. The signed production manifest domain must not be rewritten to a Vercel preview hostname.
+Redeploy preview after environment changes. The Upstash Free plan in Vercel permits one database per account: Preview and Production may share it for initial validation. A shared database deliberately shares global/wallet rates and replay keys, so tests consume the same quota; avoid load testing and use separate databases/keys for deployment isolation when available. GET /api/agent/chat must return configured:true. GET /api/premium-oracle must verify chain 8453. The signed production manifest domain must not be rewritten to a Vercel preview hostname.
 
 ## Local / CI
 Node 24, npm ci, npm test, npx tsc --noEmit, npm run build. Start the isolated production build without real credentials and run `BO_TEST_URL=http://localhost:3000 node tests/release-http.cjs`. Existing Playwright scripts in tests/ use mocked RPC and injected-wallet fixtures; run all four with an installed Chromium browser. None authorize a transaction on Base.

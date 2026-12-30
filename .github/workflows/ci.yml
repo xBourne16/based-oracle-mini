@@ -22,7 +22,7 @@ jobs:
       - name: Verify HTTP routes with no live credentials
         shell: bash
         run: |
-          unset GROQ_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN
+          unset GROQ_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN KV_REST_API_URL KV_REST_API_TOKEN KV_REST_API_READ_ONLY_TOKEN
           npm run start -- --hostname 127.0.0.1 --port 3210 > /tmp/oracle-release.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
