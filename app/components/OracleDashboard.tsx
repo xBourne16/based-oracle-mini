@@ -5,9 +5,11 @@ import { isHash } from "viem";
 import type { OracleDrop } from "../lib/oracle";
 import { ARCHETYPES, type ArchetypeId, type SoulPassport } from "../lib/agentProfile";
 import PassportWorkspace from "./SoulPassport";
+import OracleJourney from "./OracleJourney";
+import type { DailyAction, ProgressSummary } from "../lib/progress";
 import "./oracle-dashboard.css";
 
-type Section = "oracle" | "agents" | "passport" | "history";
+type Section = "oracle" | "agents" | "passport" | "journey" | "history";
 type HistoryEntry = { quote: string; luckyNumber: number; txHash: string; date: string };
 type Agent = { id: string; hash?: string };
 type Message = { role: "user" | "assistant"; content: string };
@@ -42,6 +44,7 @@ type Props = {
     onInput: (input: string) => void; onSend: () => void;
   };
   passport: { lookup: (id: string) => Promise<SoulPassport>; onUseAgent: (passport: SoulPassport) => Promise<void> };
+  journey: { summary: ProgressSummary; today: string; storage: boolean; notice: string; onRecover: (hash: string) => Promise<string> };
   history: HistoryEntry[];
   sound: { muted: boolean; onToggle: () => Promise<void> | void };
 };
@@ -50,6 +53,7 @@ const nav: { id: Section; label: string; short: string; mark: string }[] = [
   { id: "oracle", label: "Oracle Chamber", short: "Oracle", mark: "✦" },
   { id: "agents", label: "Agent Forge", short: "Agents", mark: "◇" },
   { id: "passport", label: "Soul Passport", short: "Passport", mark: "▤" },
+  { id: "journey", label: "Oracle Journey", short: "Journey", mark: "✧" },
   { id: "history", label: "Transmission History", short: "History", mark: "≡" },
 ];
 
@@ -140,7 +144,7 @@ function OracleCard({ oracle, connected, onNavigate }: { oracle: Props["oracle"]
 }
 
 function DailyGM({ gm, connected }: { gm: Props["gm"]; connected: boolean }) {
-  return <section className="bo-panel bo-side-panel">
+  return <section id="daily-gm" className="bo-panel bo-side-panel">
     <div className="bo-panel-head"><span className="bo-mini-mark bo-gm-mark">GM</span><span className={`bo-pill ${gm.cooldown ? "bo-pill-neutral" : ""}`}>{gm.cooldown ? "Resting" : "Daily"}</span></div>
     <h2>Daily GM</h2><p>Make your daily mark on Base.</p>
     <Button secondary disabled={gm.cooldown || gm.busy} onClick={gm.onSend}>
@@ -238,7 +242,7 @@ function HistoryWorkspace({ history, connected, onConsult, onConnect }: { histor
   </section>;
 }
 
-export default function OracleDashboard({ wallet, oracle, gm, premium, agent, passport, history, sound }: Props) {
+export default function OracleDashboard({ wallet, oracle, gm, premium, agent, passport, journey, history, sound }: Props) {
   const [section, setSection] = useState<Section>("oracle");
   const [passportRequest, setPassportRequest] = useState({ id: "", key: 0 });
   useEffect(() => {
@@ -262,6 +266,10 @@ export default function OracleDashboard({ wallet, oracle, gm, premium, agent, pa
       window.scrollTo({ top: 0, behavior: "instant" });
       requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
     }
+  };
+  const goToMission = (kind: DailyAction) => {
+    changeSection("oracle");
+    if (kind === "gm") requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("daily-gm")?.scrollIntoView({block:"center",behavior:"instant"})));
   };
   const openPassport = (id: string) => {
     setPassportRequest(previous => ({ id, key: previous.key + 1 }));
@@ -305,7 +313,7 @@ export default function OracleDashboard({ wallet, oracle, gm, premium, agent, pa
       </header>
       <main id="bo-main" className="bo-main">
         <div className="bo-page-heading">
-          <div><span className="bo-kicker"><span className="bo-status-dot"/>{section === "oracle" ? "DAILY TRANSMISSION" : section === "agents" ? "ONCHAIN IDENTITY" : section === "passport" ? "REGISTRY VERIFICATION" : "YOUR RECORDS"}</span><h1 ref={headingRef} tabIndex={-1}>{current.label}<span className="bo-title-period">.</span></h1><p>{section === "oracle" ? "Discover a message. Leave your mark on Base." : section === "agents" ? "Create and talk with your wallet-owned Oracle agent." : section === "passport" ? "Inspect, verify and share an agent identity on Base." : "Return to the messages you have already revealed."}</p></div>
+          <div><span className="bo-kicker"><span className="bo-status-dot"/>{section === "oracle" ? "DAILY TRANSMISSION" : section === "agents" ? "ONCHAIN IDENTITY" : section === "passport" ? "REGISTRY VERIFICATION" : section === "journey" ? "YOUR PROGRESSION" : "YOUR RECORDS"}</span><h1 ref={headingRef} tabIndex={-1}>{current.label}<span className="bo-title-period">.</span></h1><p>{section === "oracle" ? "Discover a message. Leave your mark on Base." : section === "agents" ? "Create and talk with your wallet-owned Oracle agent." : section === "passport" ? "Inspect, verify and share an agent identity on Base." : section === "journey" ? "Build your XP, discover cards and earn personal milestones." : "Return to the messages you have already revealed."}</p></div>
           {section === "oracle" && <span className="bo-heading-network"><span className="bo-base-logo" aria-hidden="true"/> Powered by Base</span>}
         </div>
         {section === "oracle" ? <>
@@ -316,12 +324,13 @@ export default function OracleDashboard({ wallet, oracle, gm, premium, agent, pa
           </div>
           <div className="bo-dashboard-grid">
             <div className="bo-primary-column"><OracleCard oracle={oracle} connected={connected} onNavigate={() => changeSection("history")}/>
+              <div className="bo-panel bo-agent-shortcut bo-journey-shortcut"><span className="bo-agent-emblem" aria-hidden="true">✧</span><div><h2>Oracle Journey</h2><p>{connected ? journey.summary.xp.toLocaleString("en-US") + " local XP · " + journey.summary.cards.length + " cards · Level " + journey.summary.level : "Track daily missions, XP and collected cards."}</p></div><Button secondary onClick={() => changeSection("journey")}>View journey <span aria-hidden="true">→</span></Button></div>
               <div className="bo-panel bo-agent-shortcut"><span className="bo-agent-emblem" aria-hidden="true">◇</span><div><h2>Build your personal Oracle agent</h2><p>{agent.created ? `Return to your saved agent #${agent.created.id}.` : "Register a wallet-owned ERC-8004 agent identity."}</p></div><Button secondary onClick={() => changeSection("agents")}>Agent Forge <span aria-hidden="true">→</span></Button></div>
               {validHistory.length > 0 && <button className="bo-recent bo-panel" onClick={() => changeSection("history")}><span className="bo-mini-mark" aria-hidden="true">≡</span><span><strong>{validHistory.length} saved transmission{validHistory.length !== 1 ? "s" : ""}</strong><small>Stored on this device</small></span><span aria-hidden="true">→</span></button>}
             </div>
             <div className="bo-side-column"><DailyGM gm={gm} connected={connected}/><Premium premium={premium} connected={connected}/></div>
           </div>
-        </> : section === "agents" ? <AgentWorkspace agent={agent} wallet={wallet} onPassport={openPassport}/> : section === "passport" ? <PassportWorkspace key={passportRequest.key} initialId={passportRequest.id} wallet={wallet.address} activeAgentId={agent.created?.id} agentBusy={agent.busy || agent.replying} lookup={passport.lookup} onUse={passport.onUseAgent} onForge={() => changeSection("agents")}/> : <HistoryWorkspace history={validHistory} connected={connected} onConsult={() => changeSection("oracle")} onConnect={wallet.onOpen}/>}
+        </> : section === "agents" ? <AgentWorkspace agent={agent} wallet={wallet} onPassport={openPassport}/> : section === "passport" ? <PassportWorkspace key={passportRequest.key} initialId={passportRequest.id} wallet={wallet.address} activeAgentId={agent.created?.id} agentBusy={agent.busy || agent.replying} lookup={passport.lookup} onUse={passport.onUseAgent} onForge={() => changeSection("agents")}/> : section === "journey" ? <OracleJourney key={wallet.address || "guest"} connected={connected} {...journey} suggestedHash={validHistory[0]?.txHash || (oracle.transaction && isHash(oracle.transaction) ? oracle.transaction : undefined)} onConnect={wallet.onOpen} onGo={goToMission}/> : <HistoryWorkspace history={validHistory} connected={connected} onConsult={() => changeSection("oracle")} onConnect={wallet.onOpen}/>}
         <footer className="bo-footer"><span>BASED<span className="bo-brand-dot">.</span>ORACLE</span><span>Oracle readings are entertainment, not financial advice.</span><a href="https://basescan.org/" target="_blank" rel="noopener noreferrer">Base explorer ↗</a></footer>
       </main>
     </div>

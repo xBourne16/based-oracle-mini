@@ -22,6 +22,8 @@ import { IDENTITY_REGISTRY, registeredAgentId, requireSuccess, selectOracleDrop 
 import { proofMessage, type ProofPurpose } from "./lib/walletProof";
 import { buildRegistration, DEFAULT_ARCHETYPE, parseAgentId, readPassport, type ArchetypeId, type SoulPassport } from "./lib/agentProfile";
 import { useX402Payment } from "@/app/hooks/useX402Payment";
+import { useOracleProgress } from "./hooks/useOracleProgress";
+import { DAILY_ACTIONS } from "./lib/progress";
 
 export default function Home() {
 const [oracleDrop, setOracleDrop] =
@@ -53,6 +55,8 @@ const { disconnect } =
 const publicClient = usePublicClient({
   chainId: 8453,
 });
+
+const progress = useOracleProgress(address, publicClient);
 
 const { sendTransactionAsync } =
   useSendTransaction();
@@ -160,10 +164,8 @@ const { switchChainAsync } =
 >([]);
 
   // CONTRACT ADDRESS
-  const CONTRACT_ADDRESS =
-    "0x10d57710D44e56A76D8CC3Be57879A0131879e3b";
-    const DAILY_GM_CONTRACT =
-  "0xC92919f5C886083b6473672b1e1Cef6f97860Ec7";
+  const CONTRACT_ADDRESS = DAILY_ACTIONS.oracle.contract;
+  const DAILY_GM_CONTRACT = DAILY_ACTIONS.gm.contract;
 
 const ERC8004_IDENTITY_REGISTRY = IDENTITY_REGISTRY;
 
@@ -554,6 +556,7 @@ const downloadShareCard = async () => {
       }
 
       const receipt = await confirmTransaction(hash);
+      void progress.recordConfirmed(address, "oracle", receipt);
       if (activeWallet.current !== address) return;
       confirmed = true;
       setTxHash(receipt.transactionHash);
@@ -747,6 +750,7 @@ const downloadShareCard = async () => {
     }
 
     const receipt = await confirmTransaction(hash);
+    void progress.recordConfirmed(address, "gm", receipt);
     if (activeWallet.current !== address) return;
     setGmCooldown(true);
     setGmTimeLeft("24H");
@@ -1033,6 +1037,7 @@ const downloadShareCard = async () => {
       onInput: setAgentInput, onSend: handleAgentMessage,
     }}
     passport={{ lookup: lookupPassport, onUseAgent: usePassportAgent }}
+    journey={{ summary: progress.summary, today: progress.today, storage: progress.storage, notice: progress.notice, onRecover: progress.recover }}
     history={oracleHistory}
     sound={{ muted: isMuted, onToggle: toggleSound }}
   />;
