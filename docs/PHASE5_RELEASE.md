@@ -12,7 +12,8 @@ In the project settings, configure **Preview** and eventually **Production**:
 - `GROQ_API_KEY`
 - Marketplace Upstash Redis: `KV_REST_API_URL` (HTTPS) and `KV_REST_API_TOKEN` (write token) are automatically created when the database is linked to this project. No manual copy required.
 - Alternatively, a direct Upstash database uses the complete pair `UPSTASH_REDIS_REST_URL` (HTTPS) and `UPSTASH_REDIS_REST_TOKEN`. A complete valid direct pair takes precedence. Neither pair is mixed with the other; the read-only token is not accepted.
-- Optional: `GROQ_MODEL`, `BASE_RPC_URL` (server only), `FARCASTER_AUTH_DOMAIN` (trusted hostname, only if intentionally authenticating noncanonical preview).
+- Default Groq model: `openai/gpt-oss-120b` (Groq retired `llama-3.3-70b-versatile` for free/developer accounts on 2026-08-16). GPT-OSS uses low reasoning effort and a bounded 768-token completion budget; only the answer is returned. Optional `GROQ_MODEL` overrides the default, so choose an active model permitted by your Groq project.
+- Optional: `BASE_RPC_URL` (server only), `FARCASTER_AUTH_DOMAIN` (trusted hostname, only if intentionally authenticating noncanonical preview).
 - Optional: `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (public project identifier; current Base/injected wallet list does not require it).
 
 Redeploy preview after environment changes. The Upstash Free plan in Vercel permits one database per account: Preview and Production may share it for initial validation. A shared database deliberately shares global/wallet rates and replay keys, so tests consume the same quota; avoid load testing and use separate databases/keys for deployment isolation when available. GET /api/agent/chat must return configured:true. GET /api/premium-oracle must verify chain 8453. The signed production manifest domain must not be rewritten to a Vercel preview hostname.

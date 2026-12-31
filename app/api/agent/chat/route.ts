@@ -4,14 +4,10 @@ import { baseClient, verifyProof } from "../../../lib/serverWallet";
 import { parseProof } from "../../../lib/walletProof";
 import { IDENTITY_REGISTRY } from "../../../lib/oracle";
 import { admitChat, chatLimitsConfigured } from "../../../lib/chatLimits";
+import { classifyGroqFailure, extractGroqAnswer, groqChatRequest, type ChatMessage } from "../../../lib/groqChat";
 import { agentSystemPrompt, identityReadAbi, parseAgentId, parseInlineProfile } from "../../../lib/agentProfile";
 
 export const runtime = "nodejs";
-
-type ChatMessage = {
-  role: "user" | "assistant";
-  content: string;
-};
 
 const reply = (body: object, init: { status?: number } = {}) => NextResponse.json(body, { ...init, headers: { "Cache-Control": "no-store" } });
 
@@ -80,36 +76,24 @@ export async function POST(request: Request) {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
-          messages: [{ role: "system", content: systemPrompt }, ...payload.messages],
-          max_completion_tokens: 350,
-          temperature: 0.8,
-        }),
+        body: JSON.stringify(groqChatRequest(systemPrompt, payload.messages, process.env.GROQ_MODEL)),
         signal: AbortSignal.timeout(20_000),
       }
     );
 
-    const data = await response.json();
-
     if (!response.ok) {
-      console.error("Groq API returned status", response.status);
-      return reply(
-        {
-          error:
-            response.status === 429
-              ? "The free AI limit is busy. Please try again shortly."
-              : "The agent could not answer right now.",
-        },
-        { status: response.status === 429 ? 429 : 502 }
-      );
+      const failure = classifyGroqFailure(response.status);
+      // Do not log prompts, keys, wallet proofs, or raw provider bodies.
+      console.error("Groq API returned status", response.status, failure.code);
+      return reply({ error: failure.error, code: failure.code }, { status: failure.status });
     }
 
-    const answer = String(data?.choices?.[0]?.message?.content || "").trim();
-
-    return reply({
-      reply: answer || "The oracle is silent. Ask again.",
-    });
+    const answer = extractGroqAnswer(await response.json());
+    if (!answer) {
+      console.error("Groq API completed without a visible answer");
+      return reply({ error: "The AI returned no answer. Please try a shorter question.", code: "AI_EMPTY" }, { status: 502 });
+    }
+    return reply({ reply: answer });
   } catch (error) {
     console.error("Agent chat verification or upstream request failed");
     return reply(
