@@ -100,6 +100,56 @@ export async function readPassport(client: PublicClient, registry: Address, rawI
   return makePassport(registry, id, owner, uri, blockNumber);
 }
 
+// Chat authorization needs a current registry read, not a historical Passport.
+// Multicall3 executes all four reads at the same latest state in a single eth_call,
+// without asking a load-balanced RPC for a block that another backend may not yet know.
+const chatMulticallAbi = [
+  { type: "function", name: "getChainId", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "getCurrentBlockTimestamp", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+] as const;
+const BASE_MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as const;
+
+export async function readChatIdentity(
+  clients: readonly Pick<PublicClient, "multicall">[],
+  registry: Address,
+  rawId: string,
+  clock: () => number = Date.now,
+) {
+  const id = parseAgentId(rawId);
+  if (id === null || id !== rawId) throw new Error("Invalid agent ID.");
+  const args = [BigInt(id)] as const;
+  for (const client of clients) {
+    try {
+      const [owner, uri, chainId, timestamp] = await client.multicall({
+        multicallAddress: BASE_MULTICALL3,
+        blockTag: "latest",
+        allowFailure: false,
+        batchSize: 0,
+        contracts: [
+          { address: registry, abi: identityReadAbi, functionName: "ownerOf", args },
+          { address: registry, abi: identityReadAbi, functionName: "tokenURI", args },
+          { address: BASE_MULTICALL3, abi: chatMulticallAbi, functionName: "getChainId" },
+          { address: BASE_MULTICALL3, abi: chatMulticallAbi, functionName: "getCurrentBlockTimestamp" },
+        ],
+      });
+      const now = Math.floor(clock() / 1000);
+      // Never authorize based on a mismatched chain or a stale/cached snapshot.
+      if (chainId !== BigInt(8453) || typeof timestamp !== "bigint" ||
+          timestamp < BigInt(now - 60) || timestamp > BigInt(now + 15) ||
+          !isAddress(owner) || /^0x0{40}$/i.test(owner) || typeof uri !== "string") {
+        throw new Error("Invalid or stale Base registry response");
+      }
+      // Return the first valid result, even if it names a different owner.
+      // The caller denies that request; do not search for a provider that agrees.
+      return { owner, uri };
+    } catch {
+      // On transport, decode, revert or freshness failure, try the next independent
+      // read-only provider. Never log raw RPC details or accept a local identity.
+    }
+  }
+  throw new Error("Base registry could not be verified");
+}
+
 export function agentSystemPrompt(agentId: string, profile: AgentProfile | null) {
   const role = getArchetype(profile?.archetype);
   // The app's reviewed capability description is the source of truth.

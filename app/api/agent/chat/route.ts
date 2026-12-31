@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { readBoundedJson } from "../../../lib/requestBody";
-import { baseClient, verifyProof } from "../../../lib/serverWallet";
+import { baseClient, verifyProof, chatRegistryClients } from "../../../lib/serverWallet";
 import { parseProof } from "../../../lib/walletProof";
 import { IDENTITY_REGISTRY } from "../../../lib/oracle";
 import { admitChat, chatLimitsConfigured } from "../../../lib/chatLimits";
 import { classifyGroqFailure, extractGroqAnswer, groqChatRequest, type ChatMessage } from "../../../lib/groqChat";
 import { classifyChatException, type ChatStage } from "../../../lib/chatFailures";
-import { agentSystemPrompt, identityReadAbi, parseAgentId, parseInlineProfile } from "../../../lib/agentProfile";
+import { agentSystemPrompt, readChatIdentity, parseAgentId, parseInlineProfile } from "../../../lib/agentProfile";
 
 export const runtime = "nodejs";
 
@@ -52,13 +52,7 @@ export async function POST(request: Request) {
       return reply({ error: "Wallet authorization failed." }, { status: 401 });
     }
     stage = "owner";
-    const blockNumber = await baseClient.getBlockNumber({ cacheTime: 0 });
-    const owner = await baseClient.readContract({
-      address: IDENTITY_REGISTRY,
-      abi: identityReadAbi,
-      functionName: "ownerOf",
-      args: [BigInt(agentId)], blockNumber,
-    });
+    const { owner, uri } = await readChatIdentity(chatRegistryClients, IDENTITY_REGISTRY, agentId);
     if (owner.toLowerCase() !== proof.address.toLowerCase()) {
       return reply({ error: "Only the current owner may chat with this agent." }, { status: 403 });
     }
@@ -70,9 +64,7 @@ export async function POST(request: Request) {
     // Resolve personality from the registry, not a client-provided prompt.
     // A legacy/external URI works with the original neutral persona.
     stage = "profile";
-    const uri = await baseClient.readContract({
-      address: IDENTITY_REGISTRY, abi: identityReadAbi, functionName: "tokenURI", args: [BigInt(agentId)], blockNumber,
-    });
+
     const systemPrompt = agentSystemPrompt(agentId, parseInlineProfile(uri));
 
     stage = "ai";
