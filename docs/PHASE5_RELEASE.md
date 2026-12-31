@@ -26,3 +26,6 @@ Node 24, npm ci, npm test, npx tsc --noEmit, npm run build. Start the isolated p
 - Simulate the four existing Base calls and attribution without spending money. Test real smart-account and EOA signature verification, transferred agent denial, real Redis replay/limits and Groq error handling. Review remaining dependency advisories.
 - Confirm any real-spend test individually, including gas and USDC amount. Check canonical receipt, recipient, amount and Builder Code attribution. Never use the wallet seed or private key in the app.
 - Verify all preview gates and agree the production environment configuration before merging this draft. If a release is faulty, use Vercel's previous deployment rollback and revert the merge rather than rewriting main history.
+
+## Live agent response quality
+- The owner successfully received a Groq AI reply using existing ERC-8004 identity #1244100 in preview. The response falsely described data feeds, cross-L2 features and staking, and displayed an unrendered Markdown table. Ground the system prompt in actual Based Oracle features, distinguish shared registry identity from off-chain AI, and normalize incidental Markdown to escaped plain text. Lower temperature and show an AI accuracy notice. This reduces, but cannot rule out, hallucinations; repeat the owner's live conversation test before release.

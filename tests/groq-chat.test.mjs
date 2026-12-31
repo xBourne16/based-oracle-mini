@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_GROQ_MODEL, groqChatRequest, classifyGroqFailure, extractGroqAnswer } from "../app/lib/groqChat.ts";
+import { DEFAULT_GROQ_MODEL, groqChatRequest, classifyGroqFailure, extractGroqAnswer, plainOracleReply } from "../app/lib/groqChat.ts";
 
 test("Groq default uses supported GPT-OSS model and includes bounded private reasoning parameters", () => {
   const messages = [{ role: "user", content: "Hello Oracle" }];
@@ -37,4 +37,12 @@ test("only a nonempty visible answer is returned", () => {
   assert.equal(extractGroqAnswer({ choices: [{ message: { reasoning: "internal" } }] }), null);
   assert.equal(extractGroqAnswer({ choices: [{ message: { content: " " } }] }), null);
   assert.equal(extractGroqAnswer(null), null);
+});
+
+
+test("incidental provider Markdown becomes readable plain text without interpreting HTML", () => {
+  const text = "## **Based Oracle**\n\n| Feature | Description |\n|---|:---:|\n| **Soul Passport** | Identity snapshot |\n\n- **XP** is local.\n<svg onload=alert(1)>";
+  assert.equal(plainOracleReply(text), "Based Oracle\n\nFeature — Description\n\nSoul Passport — Identity snapshot\n\n- XP is local.\n<svg onload=alert(1)>");
+  assert.equal(plainOracleReply("Simple prose with a | in it."), "Simple prose with a | in it.");
+  assert.equal(extractGroqAnswer({choices:[{message:{content:"**Oracle**"}}]}), "Oracle");
 });

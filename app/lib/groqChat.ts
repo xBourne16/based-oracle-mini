@@ -11,7 +11,7 @@ export function groqChatRequest(systemPrompt: string, messages: ChatMessage[], c
     model,
     messages: [{ role: "system" as const, content: systemPrompt }, ...messages],
     max_completion_tokens: gptOss ? 768 : 350,
-    temperature: 0.8,
+    temperature: 0.45,
     // GPT-OSS consumes completion tokens for reasoning, too. Preserve space
     // for the user-facing answer and never return reasoning to the client.
     ...(gptOss ? { reasoning_effort: "low" as const, include_reasoning: false } : {}),
@@ -30,5 +30,22 @@ export function classifyGroqFailure(status: number) {
 export function extractGroqAnswer(data: unknown) {
   if (!data || typeof data !== "object") return null;
   const reply = (data as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]?.message?.content;
-  return typeof reply === "string" && reply.trim() ? reply.trim() : null;
+  return typeof reply === "string" && reply.trim() ? plainOracleReply(reply) || null : null;
+}
+
+
+// The chat intentionally renders escaped plain text, not provider-supplied HTML.
+// Tolerate incidental Markdown without showing pipe-table syntax or stray stars.
+// Ordinary prose, line breaks, code, links and user messages are not executed.
+export function plainOracleReply(text: string) {
+  return text.trim().split(/\r?\n/).map(line => {
+    if (/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line)) return "";
+    const cleaned = line.replace(/^\s{0,3}#{1,6}\s+/, "")
+      .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+      .replace(/__([^_\n]+)__/g, "$1");
+    if (/^\s*\|.*\|\s*$/.test(cleaned)) {
+      return cleaned.trim().slice(1, -1).split("|").map(cell => cell.trim()).filter(Boolean).join(" — ");
+    }
+    return cleaned;
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

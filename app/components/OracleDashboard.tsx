@@ -226,7 +226,7 @@ function AgentWorkspace({ agent, wallet, onPassport }: { agent: Props["agent"]; 
           <input id="oracle-chat-input" value={agent.input} onChange={e => agent.onInput(e.target.value)} placeholder="Ask your Oracle…" maxLength={1200} disabled={agent.replying || agent.busy}/>
           <button type="submit" className="bo-icon-button bo-send" aria-label="Send message" disabled={!agent.input.trim() || agent.replying || agent.busy}>↑</button>
         </form>
-        <p className="bo-small">Each request requires a wallet signature. AI guidance is for entertainment, not financial advice.</p>
+        <p className="bo-small">Each request requires a wallet signature. AI replies run off-chain and may be inaccurate; not financial advice.</p>
       </> : <div className="bo-feature-empty"><div className="bo-agent-emblem" aria-hidden="true">✧</div><h3>Your agent awaits.</h3><p>Register an agent to unlock the conversation workspace. No private keys or seed phrases are needed.</p></div>}
     </section>
   </div>;

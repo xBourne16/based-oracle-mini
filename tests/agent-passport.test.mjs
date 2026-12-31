@@ -72,3 +72,18 @@ test("registry reads use a single Base block and never fetch external URLs", asy
   await assert.rejects(() => readPassport({...client,readContract:async()=>{throw Error("not found")}},IDENTITY_REGISTRY,"42"),/not found/);
   await assert.rejects(() => readPassport(client,IDENTITY_REGISTRY,"-1"),/numeric/);
 });
+
+
+test("agent is grounded in actual app capabilities, not a financial data-feed contract", () => {
+  const prompt = agentSystemPrompt("1244100", null);
+  for (const feature of ["Oracle Chamber", "Daily GM", "Premium Oracle", "Agent Forge", "Soul Passport", "Oracle Journey", "Transmission History"]) {
+    assert.ok(prompt.includes(feature), feature);
+  }
+  assert.match(prompt, /inference runs off-chain through Groq/i);
+  assert.match(prompt, /not a data-feed oracle/i);
+  assert.match(prompt, /does not provide price feeds/);
+  assert.match(prompt, /staking, collateral, slashing/);
+  assert.match(prompt, /locally on this device/);
+  assert.match(prompt, /do not claim a registered archetype/);
+  assert.match(prompt, /no Markdown tables/);
+});
