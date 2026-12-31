@@ -16,6 +16,7 @@ const sampleUri = "data:application/json," + encodeURIComponent(JSON.stringify({
 const launch = { headless:true };
 if (process.env.BO_CHROMIUM_EXECUTABLE) { launch.executablePath=process.env.BO_CHROMIUM_EXECUTABLE; launch.args=["--no-sandbox","--disable-dev-shm-usage"]; }
 const rpcCalls = [];
+const mockChatRequests = [];
 function mockRpc(request) {
   const { id, method, params } = request;
   let result;
@@ -48,6 +49,7 @@ function mockRpc(request) {
         if(method==="eth_accounts")return authorized?[owner]:[];
         if(method==="eth_chainId")return "0x2105";
         if(method==="net_version")return "8453";
+        if(method==="personal_sign")return "0x"+"11".repeat(65);
         if(method==="wallet_getPermissions")return authorized?[{parentCapability:"eth_accounts"}]:[];
         if(method==="wallet_requestPermissions"){authorized=true;sessionStorage.setItem("mock-wallet-connected","yes");return [{parentCapability:"eth_accounts"}];}
         throw Error("Mock wallet method rejected: "+method);
@@ -59,6 +61,15 @@ function mockRpc(request) {
   },{owner});
   await page.route("**/*",async route=>{
     const req=route.request(),url=new URL(req.url());
+    if(url.origin===base.origin && url.pathname==="/api/agent/chat"){
+      if(req.method()==="GET")return route.fulfill({status:200,json:{configured:true}});
+      assert.equal(req.method(),"POST");
+      const payload=req.postDataJSON();
+      mockChatRequests.push(payload);
+      return mockChatRequests.length===1
+        ? route.fulfill({status:503,json:{error:"The chat security service is temporarily unavailable. Please retry.",code:"CHAT_STORE"}})
+        : route.fulfill({status:200,json:{reply:"I am your off-chain Oracle AI."}});
+    }
     if(url.origin===base.origin)return route.continue();
     const headers={"access-control-allow-origin":"*","access-control-allow-headers":"content-type","access-control-allow-methods":"POST,OPTIONS"};
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers});
@@ -87,6 +98,17 @@ function mockRpc(request) {
   await page.reload({waitUntil:"networkidle"});
   await page.getByRole("navigation",{name:"Main navigation"}).getByRole("button",{name:"Agent Forge",exact:true}).click();
   await page.getByRole("heading",{name:"Oracle Agent #42",exact:true}).waitFor({timeout:10000});
-  console.log("Mock owner connection, fresh ownership enforcement, adoption and local recovery passed");
+  const input=page.getByRole("textbox",{name:"Your message"});
+  const question="Who are you?";
+  await input.fill(question);
+  await page.getByRole("button",{name:"Send message"}).click();
+  await page.getByRole("alert").filter({hasText:"CHAT_STORE"}).waitFor({timeout:10000});
+  assert.equal(await input.inputValue(),question);
+  assert.equal(await page.locator(".bo-message").count(),0);
+  await page.getByRole("button",{name:"Send message"}).click();
+  await page.getByText("I am your off-chain Oracle AI.",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("alert").filter({hasText:"CHAT_STORE"}).count(),0);
+  assert.deepEqual(mockChatRequests.map(p=>p.messages),[[{role:"user",content:question}],[{role:"user",content:question}]]);
+  console.log("Mock owner connection, fresh ownership enforcement, adoption, local recovery and clean chat retry passed");
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

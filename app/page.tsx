@@ -107,6 +107,7 @@ const { switchChainAsync } =
   const activeAgent = useRef(createdAgent?.id);
   activeAgent.current = createdAgent?.id;
   const [agentInput, setAgentInput] = useState("");
+  const [agentChatError, setAgentChatError] = useState("");
   const [agentMessages, setAgentMessages] = useState<
     { role: "user" | "assistant"; content: string }[]
   >([]);
@@ -240,6 +241,7 @@ const ERC8004_IDENTITY_REGISTRY = IDENTITY_REGISTRY;
     setAgentForgeError("");
     setIsAgentForgeOpen(false);
     setAgentMessages([]);
+    setAgentChatError("");
     setAgentInput("");
     setGmResult(null);
     setGmCooldown(false);
@@ -830,6 +832,7 @@ const downloadShareCard = async () => {
       if (activeWallet.current !== address) return;
       setCreatedAgent(agent);
       setAgentMessages([]);
+      setAgentChatError("");
       setIsAgentForgeOpen(false);
     } catch (error) {
       console.error("Agent creation failed:", error);
@@ -856,6 +859,7 @@ const downloadShareCard = async () => {
       try { localStorage.setItem(`oracle_agent_${address.toLowerCase()}`, JSON.stringify(agent)); } catch {}
       setCreatedAgent(agent);
       setAgentMessages([]);
+      setAgentChatError("");
       setAgentInput("");
       setAgentForgeError("");
       setIsAgentForgeOpen(false);
@@ -875,6 +879,7 @@ const downloadShareCard = async () => {
       { role: "user" as const, content },
     ];
 
+    setAgentChatError("");
     setAgentMessages(nextMessages);
     setAgentInput("");
     setIsAgentReplying(true);
@@ -887,15 +892,22 @@ const downloadShareCard = async () => {
       const availability = await fetch("/api/agent/chat", { cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (!availability.ok) throw new Error("AI conversation is currently unavailable. No wallet signature was requested.");
       if (activeWallet.current !== address || activeAgent.current !== sentAgentId) return;
-      const proof = await authorize("agent-chat", payload);
+      let proof: Awaited<ReturnType<typeof authorize>>;
+      try { proof = await authorize("agent-chat", payload); }
+      catch { throw new Error("Wallet authorization was cancelled or could not complete. Please retry."); }
       const response = await fetch("/api/agent/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, proof }),
       });
 
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Agent request failed");
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message = typeof data?.error === "string" ? data.error.slice(0, 180) : "Agent request failed. Please retry.";
+        const code = typeof data?.code === "string" && /^[A-Z_]{2,32}$/.test(data.code) ? ` (${data.code})` : "";
+        throw new Error(message + code);
+      }
+      if (typeof data?.reply !== "string" || !data.reply.trim()) throw new Error("The AI returned no answer. Please retry.");
       if (activeWallet.current !== address || activeAgent.current !== sentAgentId) return;
 
       setAgentMessages((current) => [
@@ -903,15 +915,10 @@ const downloadShareCard = async () => {
         { role: "assistant", content: data.reply },
       ]);
     } catch (error) {
-      console.error("Agent chat failed:", error);
       if (activeWallet.current !== address || activeAgent.current !== sentAgentId) return;
-      setAgentMessages((current) => [
-        ...current,
-        {
-          role: "assistant",
-          content: error instanceof Error ? error.message.slice(0, 160) : "The oracle connection is unavailable. Try again shortly.",
-        },
-      ]);
+      setAgentMessages(agentMessages);
+      setAgentInput(content);
+      setAgentChatError(error instanceof Error ? error.message.slice(0, 224) : "The oracle connection is unavailable. Try again shortly.");
     } finally {
       setIsAgentReplying(false);
     }
@@ -1031,7 +1038,7 @@ const downloadShareCard = async () => {
     }}
     agent={{
       created: createdAgent, name: agentName, description: agentDescription, archetype, onArchetype: setArchetype, busy: isCreatingAgent || isSelectingAgent, error: agentForgeError,
-      formOpen: isAgentForgeOpen, messages: agentMessages, input: agentInput, replying: isAgentReplying,
+      formOpen: isAgentForgeOpen, messages: agentMessages, input: agentInput, replying: isAgentReplying, chatError: agentChatError,
       onOpen: openAgentForge, onClose: () => { setIsAgentForgeOpen(false); setAgentForgeError(""); },
       onName: setAgentName, onDescription: setAgentDescription, onCreate: handleCreateAgent,
       onInput: setAgentInput, onSend: handleAgentMessage,

@@ -29,3 +29,6 @@ Node 24, npm ci, npm test, npx tsc --noEmit, npm run build. Start the isolated p
 
 ## Live agent response quality
 - The owner successfully received a Groq AI reply using existing ERC-8004 identity #1244100 in preview. The response falsely described data feeds, cross-L2 features and staking, and displayed an unrendered Markdown table. Ground the system prompt in actual Based Oracle features, distinguish shared registry identity from off-chain AI, and normalize incidental Markdown to escaped plain text. Lower temperature and show an AI accuracy notice. This reduces, but cannot rule out, hallucinations; repeat the owner's live conversation test before release.
+
+## Live service diagnostics
+- A later signed chat returned the broad 503 catch-all status; the previous successful answer does not establish today’s provider health. Report fixed, non-sensitive stage codes for Base chain, signature, ownership, profile, Redis, AI connection, timeout and response failures. No credentials, raw provider bodies, wallet proof or prompt are logged. Retry with a fresh signature; a failed response is not model conversation history, and the draft is restored. Security checks remain fail-closed. A fresh signed preview request is needed to establish the actual failing dependency; no production release.
