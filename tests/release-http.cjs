@@ -41,6 +41,16 @@ const req = (path, options) => fetch(new URL(path, base), options);
   assert.match(signalMarkup, /summary_large_image/);
   assert.match(signalMarkup, /signal-image\/191\?luck=165/);
   assert.match(signalMarkup, /fc:miniapp/);
+  for (const userAgent of ["Twitterbot/1.0", "Farcaster", "Mozilla/5.0"]) {
+    const response = await req("/signal/191?luck=165", { headers: { "user-agent": userAgent } });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    const head = html.match(/<head[^>]*>([\s\S]*?)<\/head>/i)?.[1] || "";
+    assert.match(head, /name="fc:miniapp"/, userAgent);
+    assert.match(head, /name="fc:frame"/, userAgent);
+    assert.match(head, /name="twitter:card" content="summary_large_image"/, userAgent);
+    assert.match(head, /property="og:image"/, userAgent);
+  }
   for (const [format, height] of [["x",630],["fc",800]]) {
     const image = await req("/api/signal-image/191?luck=165&format=" + format);
     assert.equal(image.status,200);
