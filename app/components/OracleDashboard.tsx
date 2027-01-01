@@ -6,11 +6,13 @@ import type { OracleDrop } from "../lib/oracle";
 import { ARCHETYPES, type ArchetypeId, type SoulPassport } from "../lib/agentProfile";
 import PassportWorkspace from "./SoulPassport";
 import OracleJourney from "./OracleJourney";
+import SignalShare from "./SignalShare";
+import { savedCard, signalPath, parseLuck } from "../lib/socialCard";
 import type { DailyAction, ProgressSummary } from "../lib/progress";
 import "./oracle-dashboard.css";
 
 type Section = "oracle" | "agents" | "passport" | "journey" | "history";
-type HistoryEntry = { quote: string; luckyNumber: number; txHash: string; date: string };
+type HistoryEntry = { quote: string; luckyNumber: number; txHash: string; date: string; cardId?: number };
 type Agent = { id: string; hash?: string };
 type Message = { role: "user" | "assistant"; content: string };
 
@@ -21,7 +23,7 @@ type Props = {
   };
   oracle: {
     greeting: string; quote: string; drop: OracleDrop | null; lucky: number | null;
-    transaction: string | null; shareUrl: string; streak: number; rank: string;
+    transaction: string | null; streak: number; rank: string;
     cooldown: string | null; checking: boolean; busy: boolean; error: string;
     onConsult: () => void; onDownload: () => Promise<void>;
     cardRef: RefObject<HTMLDivElement | null>;
@@ -97,6 +99,7 @@ function Button({ children, onClick, disabled = false, secondary = false, type =
 
 function OracleCard({ oracle, connected, onNavigate }: { oracle: Props["oracle"]; connected: boolean; onNavigate: () => void }) {
   const rarity = oracle.drop?.rarity || "";
+  const shareCard = savedCard(oracle.quote, oracle.drop);
   const [downloadStatus, setDownloadStatus] = useState("");
   const download = async () => {
     setDownloadStatus("");
@@ -134,8 +137,7 @@ function OracleCard({ oracle, connected, onNavigate }: { oracle: Props["oracle"]
         <div className="bo-reveal-foot"><span>BASE MAINNET</span><span>{oracle.transaction && isHash(oracle.transaction) ? shortHash(oracle.transaction) : "Saved reading"}</span></div>
       </div>
       <div className="bo-reveal-actions">
-        <Button secondary onClick={download}>Download card <span aria-hidden="true">↓</span></Button>
-        {oracle.shareUrl && <a className="bo-button bo-button-secondary" href={oracle.shareUrl} target="_blank" rel="noopener noreferrer">Share on X <span aria-hidden="true">↗</span></a>}
+        {shareCard ? <SignalShare key={`${shareCard.id}:${oracle.transaction || ""}`} id={shareCard.id} drop={shareCard.drop} luck={parseLuck(oracle.lucky)} tx={oracle.transaction}/> : <Button secondary onClick={download}>Download saved card <span aria-hidden="true">↓</span></Button>}
         <ExplorerLink hash={oracle.transaction}>View transaction</ExplorerLink>
       </div>
       {downloadStatus && <p className="bo-alert bo-alert-error" role="alert">{downloadStatus}</p>}
@@ -238,7 +240,10 @@ function HistoryWorkspace({ history, connected, onConsult, onConnect }: { histor
   return <section className="bo-panel bo-history-panel">
     <div className="bo-history-heading"><div><h2>Saved transmissions</h2><p>Your latest ten consultations, stored on this device.</p></div><span className="bo-pill bo-pill-neutral">{items.length} saved</span></div>
     {items.length === 0 ? <div className="bo-feature-empty"><span className="bo-empty-icon" aria-hidden="true">≡</span><h3>{connected ? "No transmissions yet" : "Connect to see your history"}</h3><p>{connected ? "Your first confirmed consultation will appear here." : "History is associated with the connected wallet and this browser."}</p><Button onClick={connected ? onConsult : onConnect}>{connected ? "Go to Oracle" : "Connect wallet"} <span aria-hidden="true">→</span></Button></div> : <ol className="bo-history-list">
-      {items.map((entry, index) => <li key={entry.txHash + index}><span className="bo-history-icon" aria-hidden="true">✦</span><div className="bo-history-copy"><span className="bo-kicker">{entry.date}</span><p>“{entry.quote}”</p><ExplorerLink hash={entry.txHash}>{shortHash(entry.txHash)}</ExplorerLink></div><div className="bo-history-luck"><span>Lucky no.</span><strong>{entry.luckyNumber}</strong></div></li>)}
+      {items.map((entry, index) => {
+        const card = savedCard(entry.quote, null, entry.cardId);
+        return <li key={entry.txHash + index}><span className="bo-history-icon" aria-hidden="true">✦</span><div className="bo-history-copy"><span className="bo-kicker">{entry.date}</span><p>“{entry.quote}”</p><ExplorerLink hash={entry.txHash}>{shortHash(entry.txHash)}</ExplorerLink>{card && <a className="bo-link" style={{marginLeft:12}} href={signalPath(card.id,entry.luckyNumber,entry.txHash)}>Open signal ↗</a>}</div><div className="bo-history-luck"><span>Lucky no.</span><strong>{entry.luckyNumber}</strong></div></li>;
+      })}
     </ol>}
   </section>;
 }
