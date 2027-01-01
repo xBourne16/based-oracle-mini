@@ -33,5 +33,24 @@ const req = (path, options) => fetch(new URL(path, base), options);
   assert.match(chat.headers.get("cache-control"), /no-store/);
   const refused = await req("/api/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   assert.equal(refused.status, 503);
-  console.log("Release HTTP smoke passed (manifest, embed, body limits, auth and fail-closed chat).");
+  const signal = await req("/signal/191?luck=165");
+  assert.equal(signal.status, 200);
+  const signalMarkup = await signal.text();
+  assert.match(signalMarkup, /Digital Rebellion/);
+  assert.match(signalMarkup, /twitter:card/);
+  assert.match(signalMarkup, /summary_large_image/);
+  assert.match(signalMarkup, /signal-image\/191\?luck=165/);
+  assert.match(signalMarkup, /fc:miniapp/);
+  for (const [format, height] of [["x",630],["fc",800]]) {
+    const image = await req("/api/signal-image/191?luck=165&format=" + format);
+    assert.equal(image.status,200);
+    assert.match(image.headers.get("content-type"), /image\/png/);
+    const png = Buffer.from(await image.arrayBuffer());
+    assert.equal(png.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+    assert.equal(png.readUInt32BE(16),1200);
+    assert.equal(png.readUInt32BE(20),height);
+  }
+  assert.equal((await req("/api/signal-image/374")).status,404);
+  assert.equal((await req("/api/signal-proof/191?tx=invalid")).status,400);
+  console.log("Release HTTP smoke passed (manifest, embed, body limits, auth, fail-closed chat, signal metadata and PNG dimensions).");
 })().catch(error => { console.error(error); process.exit(1); });

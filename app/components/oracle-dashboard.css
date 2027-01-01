@@ -263,3 +263,11 @@ body { margin: 0; color: var(--bo-text); background: var(--bo-bg); }
 @media(max-width:900px) { .bo-mobile-nav { grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; padding-left:8px; padding-right:8px; }.bo-mobile-nav button { font-size:10px; }.bo-journey-columns { grid-template-columns:1fr; }.bo-collection-grid,.bo-achievements-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:640px) { .bo-journey { gap:12px; }.bo-journey-level,.bo-mission-panel,.bo-week-panel,.bo-collection-panel,.bo-achievements-panel,.bo-recovery-panel { padding:15px; }.bo-journey-level-top { gap:10px; }.bo-level-emblem { flex-basis:51px;width:51px;height:51px;border-radius:13px; }.bo-level-emblem span { font-size:26px; }.bo-level-copy h2 { font-size:23px; }.bo-level-amount { font-size:20px; }.bo-level-badge { font-size:10px; }.bo-journey-panel-head h2 { font-size:19px; }.bo-mission { padding:11px 8px; gap:7px; }.bo-mission-mark { flex-basis:30px;width:30px;height:30px;font-size:17px; }.bo-mission-copy h3 { font-size:13px; }.bo-mission-copy p { font-size:10px; }.bo-mission-reward b { font-size:12px; }.bo-collection-grid,.bo-achievements-grid { grid-template-columns:1fr; }.bo-recovery-form { flex-direction:column; align-items:stretch; }.bo-recovery-form .bo-button { width:100%; }.bo-journey-tabs button { font-size:12px; }.bo-journey-disclaimer p { font-size:11px; } }
 @media(max-width:355px) { .bo-mobile-nav { gap:2px; padding-left:4px; padding-right:4px; }.bo-mobile-nav button { font-size:9px; padding-left:1px;padding-right:1px; }.bo-mobile-nav button span { font-size:19px; }.bo-level-emblem { flex-basis:43px;width:43px;height:43px; }.bo-level-copy h2 { font-size:20px; }.bo-journey-panel-head { gap:6px; }.bo-mission-mark { flex-basis:25px;width:25px;height:25px; }.bo-mission-reward .bo-link { font-size:10px!important; } }
+
+/* Dedicated, responsive social actions; no automatic post or transaction. */
+.bo-social-actions { display:grid;gap:10px;width:100%; }
+.bo-social-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+.bo-social-grid .bo-button { box-sizing:border-box; width:100%; min-width:0; margin:0; }
+.bo-social-note { font-size:11px;color:#91a4c5;line-height:1.45;margin:0; }
+.bo-social-actions>.bo-link { justify-self:start; }
+@media(max-width:360px){.bo-social-grid{grid-template-columns:1fr}}

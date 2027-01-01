@@ -146,8 +146,6 @@ const { switchChainAsync } =
   // DAILY LUCKY NUMBER
   const [luckyNumber, setLuckyNumber] =
     useState<number | null>(null);
-    const [shareUrl, setShareUrl] =
-  useState("");
   const [siteOrigin, setSiteOrigin] =
   useState("");
   const [streak, setStreak] =
@@ -158,6 +156,7 @@ const { switchChainAsync } =
     luckyNumber: number;
     txHash: string;
     date: string;
+    cardId?: number;
   }[]
 >([]);
 
@@ -225,7 +224,6 @@ const ERC8004_IDENTITY_REGISTRY = IDENTITY_REGISTRY;
     setQuote("");
     setOracleDrop(null);
     setLuckyNumber(null);
-    setShareUrl("");
     setTxHash(null);
     setBaseName(null);
     setCooldown(0);
@@ -251,7 +249,6 @@ const ERC8004_IDENTITY_REGISTRY = IDENTITY_REGISTRY;
     try {
       const savedQuote = localStorage.getItem(`oracle_quote_${address}_${today}`);
       const savedLucky = localStorage.getItem(`oracle_lucky_${address}_${today}`);
-      const savedShare = localStorage.getItem(`oracle_share_${address}_${today}`);
       const savedTx = localStorage.getItem(`oracle_tx_${address}_${today}`);
       if (savedQuote) {
         setQuote(savedQuote);
@@ -260,7 +257,6 @@ const ERC8004_IDENTITY_REGISTRY = IDENTITY_REGISTRY;
         setOracleDrop(candidate?.text === savedQuote ? candidate : oracleDrops.find((drop) => drop.text === savedQuote) || null);
       }
       if (savedLucky && Number.isFinite(Number(savedLucky))) setLuckyNumber(Number(savedLucky));
-      if (savedShare?.startsWith("https://twitter.com/intent/tweet?text=")) setShareUrl(savedShare);
       if (savedTx && isHash(savedTx)) setTxHash(savedTx);
       else if (savedQuote) {
         const prior = JSON.parse(localStorage.getItem(`oracle_history_${address}`) || "[]");
@@ -566,22 +562,6 @@ const downloadShareCard = async () => {
       const prophecyNumber =
         generateLuckyNumber(address);
 
-      const tweet = encodeURIComponent(
-        `🔮 ORACLE TRANSMISSION 🔮\n\n` +
-        `"${prophecyQuote.text}"\n\n` +
-        `✦ ${prophecyQuote.category}\n` +
-        `✦ ${prophecyQuote.rarity}\n` +
-        `✦ ${prophecyQuote.source}\n\n` +
-        `✦ Lucky Number: ${prophecyNumber}\n\n` +
-        `✦ Oracle TX:\nhttps://basescan.org/tx/${receipt.transactionHash}\n\n` +
-        `Consult your fate:\n${siteOrigin}`
-      );
-
-      const finalShareUrl =
-        `https://twitter.com/intent/tweet?text=${tweet}`;
-
-      setShareUrl(finalShareUrl);
-
       const today =
         new Date()
           .toISOString()
@@ -589,7 +569,6 @@ const downloadShareCard = async () => {
 
       const number = prophecyNumber;
       setLuckyNumber(number);
-      localStorage.setItem(`oracle_share_${address}_${today}`, finalShareUrl);
       localStorage.setItem(`oracle_drop_${address}_${today}`, String(oracleDrops.indexOf(prophecyQuote)));
       localStorage.setItem(`oracle_tx_${address}_${today}`, receipt.transactionHash);
 
@@ -630,6 +609,7 @@ const downloadShareCard = async () => {
 
       const historyItem = {
         quote: prophecyQuote.text,
+        cardId: oracleDrops.indexOf(prophecyQuote),
         luckyNumber: number,
         txHash: receipt.transactionHash,
         date: new Date().toLocaleDateString(),
@@ -1025,7 +1005,7 @@ const downloadShareCard = async () => {
     wallet={{ address, basename: baseName, chainId, busy: walletConnecting, error: walletError, open: isDropdownOpen, onOpen: openWalletModal, onClose: closeWalletDetails, onDisconnect: disconnectWallet }}
     oracle={{
       greeting, quote, drop: oracleDrop, lucky: luckyNumber,
-      transaction: txHash, shareUrl, streak, rank: getStreakBadge(streak),
+      transaction: txHash, streak, rank: getStreakBadge(streak),
       cooldown: cooldown > 0 ? formatCooldown(cooldown) : null,
       checking: Boolean(address && checkingCooldown), busy: isAnimating, error: transactionError,
       onConsult: handleAction, onDownload: downloadShareCard, cardRef: shareCardRef,
