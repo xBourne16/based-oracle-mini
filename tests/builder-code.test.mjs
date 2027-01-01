@@ -60,3 +60,26 @@ for (const [name, signature, args] of [
     assert.equal(sent.value, undefined);
   });
 }
+
+test('Premium USDC: existing recipient, amount, chain and attribution suffix are preserved', async () => {
+  const abi = parseAbi(['function transfer(address to, uint256 amount) returns (bool)']);
+  const token = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+  const recipient = '0x602628CaDb00F0c466aF885b854c37984b5A8356';
+  let sent;
+  const client = createWalletClient({
+    account: '0x0000000000000000000000000000000000000001',
+    chain: base,
+    transport: custom({request: async ({method,params}) => {
+      if (method === 'eth_chainId') return '0x2105';
+      if (method === 'eth_sendTransaction') {sent=params[0]; return '0x'+'11'.repeat(32);}
+      throw new Error(`Unexpected RPC method: ${method}`);
+    }}),
+  });
+  await client.writeContract({chain:base, address:token, abi, functionName:'transfer',args:[recipient,1000n],dataSuffix:suffix});
+  assert.equal(sent.to.toLowerCase(),token.toLowerCase());
+  assert.equal(decodeSuffix(sent.data),'bc_jpgprce5');
+  const decoded=decodeFunctionData({abi,data:sent.data});
+  assert.equal(decoded.args[0].toLowerCase(),recipient.toLowerCase());
+  assert.equal(decoded.args[1],1000n);
+  assert.equal(sent.value,undefined);
+});

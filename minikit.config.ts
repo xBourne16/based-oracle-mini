@@ -2,13 +2,9 @@ const ROOT_URL = "https://mini.basedoracle.space";
 
 /**
  * MiniApp configuration object.
- * @see https://docs.base.org/mini-apps/features/manifest
+ * Farcaster publication manifest for the canonical production domain.
  */
 export const minikitConfig = {
-  baseBuilder: {
-    ownerAddress: "",
-  },
-
   miniapp: {
     version: "1",
 
@@ -31,7 +27,8 @@ export const minikitConfig = {
 
     // APP URLS
     homeUrl: `${ROOT_URL}/?mini=1`,
-    webhookUrl: `${ROOT_URL}/api/webhook`,
+    requiredChains: ["eip155:8453"],
+    requiredCapabilities: ["wallet.getEthereumProvider"],
 
     // CATEGORY
     primaryCategory: "social",

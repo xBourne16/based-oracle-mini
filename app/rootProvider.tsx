@@ -5,6 +5,7 @@ import "@rainbow-me/rainbowkit/styles.css";
 import {
   RainbowKitProvider,
   darkTheme,
+  connectorsForWallets,
 } from "@rainbow-me/rainbowkit";
 
 import {
@@ -20,20 +21,33 @@ import {
   http,
 } from "wagmi";
 import { base } from "wagmi/chains";
-import {
-  baseAccount,
-  injected,
-} from "wagmi/connectors";
+import { base as baseWallet, injectedWallet } from "@rainbow-me/rainbowkit/wallets";
 import { useState } from "react";
+import { farcasterMiniApp } from "@farcaster/miniapp-wagmi-connector";
+import { sdk } from "@farcaster/miniapp-sdk";
+
+// Do not query the Farcaster wallet on ordinary browser reconnects.
+const hostConnector: ReturnType<typeof farcasterMiniApp> = (options) => {
+  const connector = farcasterMiniApp()(options);
+  return { ...connector, async isAuthorized() {
+    try { return (await sdk.isInMiniApp()) && await connector.isAuthorized.call(this); }
+    catch { return false; }
+  } };
+};
 
 const config = createConfig({
   chains: [base],
-  connectors: [
-    injected(),
-    baseAccount({
+  // Raw Wagmi connectors lack RainbowKit display metadata. These two
+  // wallets do not use WalletConnect; a project ID is not required for them.
+  connectors: [...connectorsForWallets(
+    [{ groupName: "Available wallets", wallets: [baseWallet, injectedWallet] }],
+    {
       appName: "Based Oracle",
-    }),
-  ],
+      appUrl: "https://mini.basedoracle.space",
+      appIcon: "https://mini.basedoracle.space/oracle-logo.png",
+      projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "",
+    }
+  ), hostConnector],
   storage: createStorage({
     storage: cookieStorage,
   }),

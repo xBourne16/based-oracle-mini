@@ -1,51 +1,73 @@
 import { NextResponse } from "next/server";
+import { readBoundedJson } from "../../../lib/requestBody";
+import { baseClient, verifyProof, chatRegistryClients } from "../../../lib/serverWallet";
+import { parseProof } from "../../../lib/walletProof";
+import { IDENTITY_REGISTRY } from "../../../lib/oracle";
+import { admitChat, chatLimitsConfigured } from "../../../lib/chatLimits";
+import { classifyGroqFailure, extractGroqAnswer, groqChatRequest, type ChatMessage } from "../../../lib/groqChat";
+import { classifyChatException, type ChatStage } from "../../../lib/chatFailures";
+import { agentSystemPrompt, readChatIdentity, parseAgentId, parseInlineProfile } from "../../../lib/agentProfile";
 
 export const runtime = "nodejs";
 
-type ChatMessage = {
-  role: "user" | "assistant";
-  content: string;
-};
+const reply = (body: object, init: { status?: number } = {}) => NextResponse.json(body, { ...init, headers: { "Cache-Control": "no-store" } });
+
+// Configuration readiness only; actual providers are verified during signed requests.
+export async function GET() {
+  const configured = Boolean(process.env.GROQ_API_KEY && chatLimitsConfigured());
+  return reply({ configured }, { status: configured ? 200 : 503 });
+}
 
 export async function POST(request: Request) {
   const apiKey = process.env.GROQ_API_KEY;
 
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "AI backend is not configured." },
+  if (!apiKey || !chatLimitsConfigured()) {
+    return reply(
+      { error: "AI backend or its security limits are not configured." },
       { status: 503 }
     );
   }
 
+  let stage: ChatStage = "request";
   try {
-    const body = await request.json();
-    const agentId = String(body.agentId || "unknown").slice(0, 80);
-    const messages = (Array.isArray(body.messages) ? body.messages : [])
-      .filter(
-        (message: ChatMessage) =>
+    const parsed = await readBoundedJson(request, 64_000);
+    if (!parsed.ok) return reply({ error: parsed.error }, { status: parsed.status });
+    const body = parsed.value as { agentId?: unknown; messages?: unknown; proof?: unknown } | null;
+    const agentId = parseAgentId(body?.agentId);
+    const messages = body?.messages;
+    const proof = parseProof(body?.proof);
+    if (agentId === null || body?.agentId !== agentId ||
+        !Array.isArray(messages) || messages.length < 1 || messages.length > 10 ||
+        !messages.every((message) =>
           (message?.role === "user" || message?.role === "assistant") &&
-          typeof message?.content === "string"
-      )
-      .slice(-10)
-      .map((message: ChatMessage) => ({
-        role: message.role,
-        content: message.content.slice(0, 1200),
-      }));
-
-    if (!messages.length) {
-      return NextResponse.json(
-        { error: "A message is required." },
-        { status: 400 }
-      );
+          typeof message.content === "string" && message.content.length <= 1200 && message.content.trim().length > 0
+        ) || messages.at(-1)?.role !== "user" || !proof) {
+      return reply({ error: "Invalid agent request." }, { status: 400 });
+    }
+    const payload = { agentId, messages: messages.map(({ role, content }: ChatMessage) => ({ role, content })) };
+    stage = "chain";
+    if (await baseClient.getChainId() !== 8453) throw new Error("Wrong verification network");
+    stage = "proof";
+    if (!(await verifyProof(proof, "agent-chat", payload))) {
+      return reply({ error: "Wallet authorization failed." }, { status: 401 });
+    }
+    stage = "owner";
+    const { owner, uri } = await readChatIdentity(chatRegistryClients, IDENTITY_REGISTRY, agentId);
+    if (owner.toLowerCase() !== proof.address.toLowerCase()) {
+      return reply({ error: "Only the current owner may chat with this agent." }, { status: 403 });
+    }
+    stage = "redis";
+    if (!(await admitChat(proof.address, proof.nonce))) {
+      return reply({ error: "Request already used or chat limit reached. Please try later." }, { status: 429 });
     }
 
-    const systemPrompt =
-      `You are Base Oracle Agent #${agentId}, an ERC-8004 agent on Base. ` +
-      "Reply in the same language as the user. Give concise, imaginative but " +
-      "responsible guidance. Never promise profits, predict guaranteed financial " +
-      "outcomes, or request private keys or seed phrases. Clearly label " +
-      "entertainment-style prophecies as non-financial advice.";
+    // Resolve personality from the registry, not a client-provided prompt.
+    // A legacy/external URI works with the original neutral persona.
+    stage = "profile";
 
+    const systemPrompt = agentSystemPrompt(agentId, parseInlineProfile(uri));
+
+    stage = "ai";
     const response = await fetch(
       "https://api.groq.com/openai/v1/chat/completions",
       {
@@ -54,41 +76,28 @@ export async function POST(request: Request) {
           Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
-          messages: [{ role: "system", content: systemPrompt }, ...messages],
-          max_completion_tokens: 350,
-          temperature: 0.8,
-        }),
+        body: JSON.stringify(groqChatRequest(systemPrompt, payload.messages, process.env.GROQ_MODEL)),
         signal: AbortSignal.timeout(20_000),
       }
     );
 
-    const data = await response.json();
-
     if (!response.ok) {
-      console.error("Groq API error:", data?.error?.message || response.status);
-      return NextResponse.json(
-        {
-          error:
-            response.status === 429
-              ? "The free AI limit is busy. Please try again shortly."
-              : "The agent could not answer right now.",
-        },
-        { status: response.status === 429 ? 429 : 502 }
-      );
+      const failure = classifyGroqFailure(response.status);
+      // Do not log prompts, keys, wallet proofs, or raw provider bodies.
+      console.error("Groq API returned status", response.status, failure.code);
+      return reply({ error: failure.error, code: failure.code }, { status: failure.status });
     }
 
-    const reply = String(data?.choices?.[0]?.message?.content || "").trim();
-
-    return NextResponse.json({
-      reply: reply || "The oracle is silent. Ask again.",
-    });
+    stage = "answer";
+    const answer = extractGroqAnswer(await response.json());
+    if (!answer) {
+      console.error("Groq API completed without a visible answer");
+      return reply({ error: "The AI returned no answer. Please try a shorter question.", code: "AI_EMPTY" }, { status: 502 });
+    }
+    return reply({ reply: answer });
   } catch (error) {
-    console.error("Agent chat error:", error);
-    return NextResponse.json(
-      { error: "Invalid agent request." },
-      { status: 400 }
-    );
+    const failure = classifyChatException(stage, error);
+    console.error("Agent chat failed", failure.code);
+    return reply(failure, { status: 503 });
   }
 }
