@@ -21,7 +21,16 @@ const hash="0xbc4dfad5e9b2b402a498604923844c6f8af3b2482ca8b39345da2697632de0da";
    await image.waitFor();
    await page.waitForFunction(()=>document.querySelector(".signal-image-frame img")?.naturalWidth===1200);
    const share=page.getByRole("link",{name:"Share on X"});
-   await share.waitFor(); const intent=new URL(await share.getAttribute("href"));
+   await share.waitFor();
+   // A page-width assertion alone misses overlapping grid items inside the centered page.
+   const geometry=await page.locator(".bo-social-grid").evaluate(grid=>{
+    const bounds=grid.getBoundingClientRect();
+    const rects=Array.from(grid.children,child=>child.getBoundingClientRect());
+    return {contained:rects.every(r=>r.left>=bounds.left-0.5&&r.right<=bounds.right+0.5),
+      separated:rects.every((a,i)=>rects.slice(i+1).every(b=>a.right<=b.left+0.5||b.right<=a.left+0.5||a.bottom<=b.top+0.5||b.bottom<=a.top+0.5))};
+   });
+   assert.deepEqual(geometry,{contained:true,separated:true},`share grid at ${width}px`);
+   const intent=new URL(await share.getAttribute("href"));
    assert.equal(intent.searchParams.get("url"),base.origin+"/signal/293?luck=165&tx="+hash);
    assert.match(intent.searchParams.get("text"),/Temple Below · EPIC/);
    await page.getByRole("button",{name:"Copy signal link"}).click();

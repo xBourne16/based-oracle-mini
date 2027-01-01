@@ -1,3 +1,7 @@
+.signal-page, .signal-page *, .signal-page *::before, .signal-page *::after { box-sizing:border-box; }
+.signal-page button { cursor:pointer; }
+.signal-page button:disabled { opacity:.58;cursor:not-allowed; }
+.signal-page a:focus-visible, .signal-page button:focus-visible { outline:2px solid #91b5ff;outline-offset:3px; }
 .signal-page { min-height:100dvh; background:radial-gradient(ellipse at 75% 5%,#14264a 0,#080b13 44%);color:#eff4ff;font:15px/1.5 system-ui,sans-serif;padding:0 22px 28px; }
 .signal-header { max-width:1060px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:24px 0;border-bottom:1px solid #263247 }
 .signal-brand { display:flex;align-items:center;gap:4px;color:#fff;font-weight:850;font-style:italic;letter-spacing:-.7px;text-decoration:none; }

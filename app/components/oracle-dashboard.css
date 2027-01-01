@@ -267,7 +267,7 @@ body { margin: 0; color: var(--bo-text); background: var(--bo-bg); }
 /* Dedicated, responsive social actions; no automatic post or transaction. */
 .bo-social-actions { display:grid;gap:10px;width:100%; }
 .bo-social-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
-.bo-social-grid .bo-button { width:100%; }
+.bo-social-grid .bo-button { box-sizing:border-box; width:100%; min-width:0; margin:0; }
 .bo-social-note { font-size:11px;color:#91a4c5;line-height:1.45;margin:0; }
 .bo-social-actions>.bo-link { justify-self:start; }
 @media(max-width:360px){.bo-social-grid{grid-template-columns:1fr}}
